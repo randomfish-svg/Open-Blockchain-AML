@@ -1,0 +1,44 @@
+/AGENTS.md
+/INDEXERS.md
+/data/databases/settings.db
+/data/databases/settings.db-*
+settings.key
+/data/databases/sanctions.db
+/data/databases/sanctions.db-*
+/data/databases/history.db
+/data/databases/history.db-*
+/data/databases/labels.db
+/data/databases/labels.db-*
+/data/databases/tokens.db
+/data/databases/tokens.db-*
+/data/defillama/
+/data/reviews/
+
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+
+# Tool caches and coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+/htmlcov/
+
+# Build artifacts
+/build/
+/dist/
+*.egg-info/
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+
+# Local label releases and installation staging
+/data/releases/
+/data/databases/.labels-*/
+labels-signing.key

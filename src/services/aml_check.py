@@ -1,0 +1,60 @@
+from collections.abc import Callable
+
+from ..core.first_hop import WalletReport
+from ..core.wallet import normalize_wallet
+from ..sanctions.storage import load_sanctions
+from .first_hop import FIRST_HOP_CHAINS, IndexerUnavailable, add_graph_exchanges, load_first_hop
+from .history import save_check
+from .labels import find_labels
+
+
+def analyze_wallet(
+    address: str, network: str, on_match: Callable[[], None] | None = None,
+) -> WalletReport:
+    address, chain = normalize_wallet(address, network)
+    network = network.strip()
+    try:
+        report = _screen_wallet(address, chain, on_match)
+    except Exception as error:
+        try:
+            save_check(address, network, None)
+        except RuntimeError as save_error:
+            error.add_note(f"Check not saved. {save_error}")
+        raise
+
+    try:
+        save_check(address, network, report)
+    except RuntimeError as error:
+        report.save_error = f"Check not saved. {error}"
+    return report
+
+
+def _screen_wallet(address: str, chain: str, on_match: Callable[[], None] | None) -> WalletReport:
+    sanctions = load_sanctions(chain)
+    report = WalletReport(address, direct_sources=sanctions.get(address, set()))
+    try:
+        report.wallet_label = find_labels(chain, {address}).get(address)
+    except RuntimeError as error:
+        report.labels_error = str(error)
+
+    if report.wallet_label and report.wallet_label.category == "exchange":
+        report.exchanges[address] = report.wallet_label.entity
+    if report.direct_sources or chain not in FIRST_HOP_CHAINS:
+        return report
+
+    try:
+        load_first_hop(report, chain, sanctions, on_match)
+    except IndexerUnavailable:
+        if report.wallet_label is None:
+            raise
+        report.limitations.append("Transfers unavailable. Check your indexer settings and retry.")
+        return report
+    add_graph_exchanges(report, chain, include_wallet=False)
+    return report
+
+
+def check_wallet(address: str, network: str) -> int:
+    report = analyze_wallet(address, network)
+    if report.score is None:
+        raise RuntimeError("Incomplete history. " + " ".join(report.limitations))
+    return report.score

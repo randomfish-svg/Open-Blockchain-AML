@@ -1,0 +1,61 @@
+import hashlib
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+from typing import Callable
+
+from .migrate_labels import check_label_tables
+
+if sys.version_info >= (3, 14):
+    from compression import zstd
+else:
+    from backports import zstd
+
+
+SCHEMA_VERSION = 3
+TABLES = {"metadata", "categories", "entities", "sources", "addresses", "tags", "entity_tags"}
+CHUNK_SIZE = 1024 * 1024
+
+
+def read_version(path: Path) -> str | None:
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT value FROM metadata WHERE key = 'data_version'").fetchone()
+        return row[0] if row else None
+
+
+def check_snapshot(path: Path, version: str, cancelled: Callable[[], bool]) -> dict[str, int]:
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema = OFF")
+        db.set_progress_handler(cancelled, 100000)
+        tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+        if tables != TABLES or db.execute("PRAGMA user_version").fetchone() != (SCHEMA_VERSION,):
+            raise RuntimeError("Unexpected labels database schema.")
+        check_label_tables(db, SCHEMA_VERSION)
+        metadata = dict(db.execute("SELECT key, value FROM metadata"))
+        if metadata.get("schema_version") != str(SCHEMA_VERSION) or metadata.get("data_version") != version:
+            raise RuntimeError("Incorrect labels database version.")
+        if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            raise RuntimeError("Labels database failed the SQLite integrity check.")
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise RuntimeError("Labels database has broken references.")
+        return {
+            "addresses": db.execute("SELECT count(*) FROM addresses").fetchone()[0],
+            "entities": db.execute("SELECT count(*) FROM entities").fetchone()[0],
+        }
+
+
+def unpack_snapshot(
+    archive: Path, target: Path, size: int, digest: str, cancelled: Callable[[], bool],
+) -> None:
+    checksum = hashlib.sha256()
+    with zstd.open(archive, "rb") as source, target.open("xb") as output:
+        while chunk := source.read(CHUNK_SIZE):
+            if cancelled():
+                raise InterruptedError
+            if output.tell() + len(chunk) > size:
+                raise RuntimeError("Labels database exceeds its declared size.")
+            output.write(chunk)
+            checksum.update(chunk)
+        if output.tell() != size or checksum.hexdigest() != digest:
+            raise RuntimeError("Labels database checksum failed.")
