@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="288" viewBox="0 0 1280 288" role="img" aria-labelledby="title description">
+  <title id="title">Open Blockchain AML</title>
+  <desc id="description">Wallet screening and transaction graphs for Desktop and the local REST API</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2=".3">
+      <stop stop-color="#111127"/>
+      <stop offset=".62" stop-color="#191638"/>
+      <stop offset="1" stop-color="#14142f"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#7149ff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#6849fc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="route">
+      <stop stop-color="#9985ff" stop-opacity="0"/>
+      <stop offset=".32" stop-color="#ac9aff"/>
+      <stop offset=".68" stop-color="#bdb3ff"/>
+      <stop offset="1" stop-color="#7e68ff" stop-opacity=".45"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.45" fill="#afa9ff" opacity=".23"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1280" height="288" rx="22"/></clipPath>
+    <g id="node">
+      <circle r="13" fill="#30285e" stroke="#8873ff" stroke-width="1.6"/>
+      <circle r="5.6" fill="#c6bdff"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="288" fill="url(#background)"/>
+    <ellipse cx="1040" cy="144" rx="369" ry="282" fill="url(#halo)"/>
+    <path d="M732 0h548v288H732z" fill="url(#grid)"/>
+    <g fill="none" stroke="#998aff" stroke-width="2" opacity=".32">
+      <path d="M742 -40Q784 51 853 51H891M870 -27Q903 52 952 52H1006Q1129 52 1165 144"/>
+      <path d="M720 318Q793 242 876 242H886M836 335Q927 178 1018 145"/>
+      <path d="M1025 -30Q1093 144 1165 144H1300M1024 321Q1061 240 1177 240H1208Q1272 240 1312 274"/>
+      <path d="M1009 144C919 144 897 98 853 98H790M1013 144C910 144 908 190 850 190H802" stroke-dasharray="5 8"/>
+    </g>
+    <g fill="none" stroke="url(#route)" stroke-width="3">
+      <path d="M712 51H889C946 51 954 144 1035 144S1104 43 1180 43H1315"/>
+      <path d="M740 144H1040C1157 144 1124 240 1208 240H1310"/>
+      <path d="M703 242H886C944 242 974 144 1035 144H1320"/>
+    </g>
+    <g fill="none" stroke-width="2.7">
+      <path d="M1040 144H1165C1224 144 1241 83 1306 83" stroke="#52d9c6"/>
+      <path d="M1040 144C1140 144 1121 202 1180 202H1280" stroke="#ffb267"/>
+    </g>
+    <g fill="#bcb1ff">
+      <circle cx="815" cy="51" r="4"/><circle cx="953" cy="52" r="5"/>
+      <circle cx="836" cy="242" r="5"/><circle cx="1215" cy="144" r="5"/>
+      <circle cx="1218" cy="43" r="4"/><circle cx="851" cy="190" r="4"/>
+    </g>
+    <g xmlns:xlink="http://www.w3.org/1999/xlink">
+      <use xlink:href="#node" x="889" y="51"/><use xlink:href="#node" x="850" y="144"/>
+      <use xlink:href="#node" x="886" y="242"/><use xlink:href="#node" x="1180" y="43"/>
+      <use xlink:href="#node" x="1208" y="240"/>
+    </g>
+    <circle cx="1165" cy="144" r="15" fill="#163a49" stroke="#52d9c6" stroke-width="2"/>
+    <circle cx="1165" cy="144" r="6" fill="#6ffee8"/>
+    <circle cx="1239" cy="202" r="7" fill="#ffb267"/>
+    <g transform="translate(1035 144)">
+      <circle r="68" fill="none" stroke="#b09bff" stroke-width="1.4" opacity=".4"/>
+      <circle r="55" fill="#3c2c7d" stroke="#b5a6ff" stroke-width="2"/>
+      <circle r="45" fill="#7655ff"/>
+      <path d="M18 -11v-8h-32a6 6 0 0 0 0 12h36v24h-36a6 6 0 0 1-6-6v-24M22 1h-9a4 4 0 0 0 0 8h9" fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(61 93) scale(2.22)">
+      <path fill="#ad99ff" d="M21 0 41 11.5 31.7 17 21 10.9 10.3 17 1 11.5z"/>
+      <path fill="#8466ff" d="M1 14.6 10.4 20v8.4L21 34.6l10.7-6.2V20l9.3-5.4v19L21 45 1 33.6z"/>
+      <path fill="#6040ec" d="M21 34.6 31.7 28.4V20L41 14.6v19L21 45z"/>
+      <path fill="#d6ccff" d="m13.3 18.6 7.7-4.4 7.8 4.4-7.8 4.6z"/>
+      <path fill="#6a4af4" d="m13.3 18.6 7.7 4.6v8.6l-7.7-4.6z"/>
+      <path fill="#7356ff" d="M28.8 18.6 21 23.2v8.6l7.8-4.6z"/>
+    </g>
+    <g font-family="Inter, -apple-system, 'Segoe UI', Arial, sans-serif">
+      <text x="184" y="143" font-weight="700" font-size="54" letter-spacing="-2" fill="#fff">Open Blockchain <tspan fill="#aa95ff">AML</tspan></text>
+      <text x="187" y="191" font-size="26" fill="#cbc9e6">Wallet screening and transaction graphs</text>
+    </g>
+  </g>
+</svg>
