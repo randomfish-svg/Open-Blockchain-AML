@@ -15,11 +15,13 @@ from .labels import LabelsUnavailableError, find_labels
 
 def analyze_wallet(
     address: str, network: str, on_match: Callable[[], None] | None = None,
+    *, sanctions_limitations: tuple[str, ...] = (),
 ) -> WalletReport:
     address, chain = normalize_wallet(address, network)
     network = network.strip()
     try:
         report = _screen_wallet(address, chain, on_match)
+        report.limitations.extend(sanctions_limitations)
     except Exception as error:
         try:
             save_check(address, network, None)

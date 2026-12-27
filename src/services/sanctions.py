@@ -2,13 +2,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..sanctions.sources import SOURCES
 from ..sanctions.storage import DATABASE_PATH, count_addresses_by_source
-
-LIST_NAMES = {
-    "OFAC": "OFAC SDN",
-    "EU": "European Union",
-    "UK": "United Kingdom",
-}
 
 
 @dataclass(frozen=True)
@@ -31,10 +26,10 @@ def get_sanctions_summary(database_path: Path = DATABASE_PATH) -> SanctionsSumma
     except (OSError, sqlite3.Error) as error:
         raise RuntimeError("Could not read the sanctions database.") from error
 
-    records_by_source = dict.fromkeys(LIST_NAMES, 0)
+    records_by_source = dict.fromkeys(SOURCES, 0)
     records_by_source.update(counts)
     lists = [
-        SanctionsList(source, LIST_NAMES.get(source, source), records)
+        SanctionsList(source, SOURCES[source].name if source in SOURCES else source, records)
         for source, records in records_by_source.items()
     ]
     return SanctionsSummary(

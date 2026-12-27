@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
@@ -12,15 +13,26 @@ from .common import SanctionAddress
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "sanctions.db"
 
 
-def count_addresses_by_source(database_path: Path = DATABASE_PATH) -> dict[str, int]:
+def source_snapshots(database_path: Path) -> dict[str, tuple[int, int | None]]:
     if not database_path.exists():
         return {}
 
     uri = database_path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=1)) as database:
-        return dict(database.execute(
-            "SELECT source, COUNT(*) FROM sanction_addresses GROUP BY source"
-        ))
+        tables = {name for name, in database.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "sanction_addresses" not in tables:
+            return {}
+        timestamps = {}
+        if "sanction_updates" in tables:
+            timestamps = dict(database.execute("SELECT source, updated_at FROM sanction_updates"))
+        return {
+            source: (count, timestamps.get(source))
+            for source, count in database.execute("SELECT source, COUNT(*) FROM sanction_addresses GROUP BY source")
+        }
+
+
+def count_addresses_by_source(database_path: Path = DATABASE_PATH) -> dict[str, int]:
+    return {source: count for source, (count, _) in source_snapshots(database_path).items()}
 
 
 def load_sanctions(
@@ -47,7 +59,9 @@ def load_sanctions(
             "Cannot read the sanctions database. Check file access and retry."
         ) from error
     if not sanctions:
-        raise SanctionsUnavailableError("Load sanctions lists for this network before checking a wallet.")
+        raise SanctionsUnavailableError(
+            "No sanctions addresses are available for this network. Check the loaded lists and retry."
+        )
     return sanctions
 
 
@@ -57,9 +71,15 @@ def is_address_sanctioned(address: str, chain: str, database_path: Path = DATABA
 
 def save_addresses(
     records: Iterable[SanctionAddress], database_path: Path = DATABASE_PATH,
-) -> None:
+    *, snapshot_source: str | None = None,
+) -> int:
+    if snapshot_source is not None:
+        records = list(records)
+        if not records or any(record.source != snapshot_source for record in records):
+            raise ValueError(f"Empty or mismatched {snapshot_source} sanctions list.")
     database_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(database_path, timeout=30)) as database, database:
+        database.execute("BEGIN IMMEDIATE")
         database.execute(
             """
             CREATE TABLE IF NOT EXISTS sanction_addresses (
@@ -75,6 +95,8 @@ def save_addresses(
             )
             """
         )
+        if snapshot_source is not None:
+            database.execute("DELETE FROM sanction_addresses WHERE source = ?", (snapshot_source,))
         database.executemany(
             """
             INSERT INTO sanction_addresses (
@@ -101,3 +123,15 @@ def save_addresses(
                 for record in records
             ),
         )
+        updated_at = int(time.time())
+        if snapshot_source is not None:
+            database.execute("""
+                CREATE TABLE IF NOT EXISTS sanction_updates (
+                    source TEXT PRIMARY KEY, updated_at INTEGER NOT NULL
+                )
+            """)
+            database.execute("""
+                INSERT INTO sanction_updates (source, updated_at) VALUES (?, ?)
+                ON CONFLICT(source) DO UPDATE SET updated_at = excluded.updated_at
+            """, (snapshot_source, updated_at))
+    return updated_at

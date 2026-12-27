@@ -1,19 +1,54 @@
-from fastapi import FastAPI, HTTPException
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..core.first_hop import CategoryMatch, TagMatch
 from ..core.wallet import WALLET_NETWORKS, InvalidWalletError
-from ..sanctions import SanctionsUnavailableError
+from ..sanctions import SanctionsUnavailableError, storage
 from ..services.aml_check import analyze_wallet
 from ..services.first_hop import IndexerUnavailableError
+from ..services.label_sync import LabelStatus, LabelSync
+from ..services.sanctions_sync import ListStatus, SanctionsSync
+
+logger = logging.getLogger("uvicorn.error")
+
+
+def log_label_status(status: LabelStatus) -> None:
+    if status.error:
+        logger.warning("%s %s", status.message, status.error)
+    elif status.percent is None:
+        logger.info(status.message)
+    elif status.percent % 10 == 0:
+        logger.info("%s: %d%%", status.message, status.percent)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    labels = LabelSync(log_label_status)
+    sanctions = SanctionsSync(storage.DATABASE_PATH)
+    application.state.label_sync = labels
+    application.state.sanctions_sync = sanctions
+    try:
+        labels.start()
+        sanctions.start()
+        yield
+    finally:
+        await asyncio.gather(asyncio.to_thread(labels.stop), asyncio.to_thread(sanctions.stop))
+
 
 app = FastAPI(
     title="Open Blockchain AML",
+    lifespan=lifespan,
     description=(
         "Local wallet screening. Checks are saved in the desktop history. "
-        "Load a sanctions list with `python -m src.sanctions ofac --download` before "
-        "your first check. EVM transfer history uses the indexer keys in Settings."
+        "Wallet labels and sanctions lists download automatically. Check /health for progress. "
+        "OFAC, EU and UK lists refresh every six hours. Checks require wallet labels and at "
+        "least one sanctions list. See limitations for missing lists and failed updates. "
+        "EVM transfer history uses the indexer keys in Settings."
     ),
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -59,13 +94,36 @@ class WalletResult(BaseModel):
     save_error: str
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+class Health(BaseModel):
+    status: str
+    labels: LabelStatus
+    sanctions: dict[str, ListStatus] = Field(description="Last successful updates use Unix seconds.")
+
+
+@app.get("/health", responses={503: {"model": Health, "description": "Screening data is not ready"}})
+async def health(request: Request, response: Response) -> Health:
+    labels = request.app.state.label_sync.status
+    sanctions = request.app.state.sanctions_sync
+    status = "ok"
+    if not labels.ready or not sanctions.ready:
+        response.status_code = 503
+        labels_failed = not labels.ready and labels.error
+        lists_failed = not sanctions.ready and all(item.error for item in sanctions.status.values())
+        status = "error" if labels_failed or lists_failed else "loading"
+    return Health(status=status, labels=labels, sanctions=sanctions.status.copy())
+
+
+@app.post("/api/v1/labels/retry")
+async def retry_labels(request: Request) -> LabelStatus:
+    """Retry a failed label download without restarting the server."""
+    sync = request.app.state.label_sync
+    if sync.status.error:
+        sync.start()
+    return sync.status
 
 
 @app.post("/api/v1/wallet/check", responses={503: {"description": "Screening unavailable"}})
-def check_wallet(wallet: WalletRequest) -> WalletResult:
+def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
     """Check the address and, when available, its first-hop counterparties.
 
     A direct sanctions match skips history lookup. Direct and first-hop sanctions
@@ -75,8 +133,20 @@ def check_wallet(wallet: WalletRequest) -> WalletResult:
     evidence even with partial data. Zero means no match. A null score means
     the check was incomplete or skipped. See limitations and labels_error.
     """
+    labels = request.app.state.label_sync.status
+    if not labels.ready:
+        if labels.error:
+            raise HTTPException(503, f"{labels.error} Retry with POST /api/v1/labels/retry.")
+        raise HTTPException(
+            503, "Wallet labels are loading. Check /health for progress.", headers={"Retry-After": "5"},
+        )
+    sanctions = request.app.state.sanctions_sync
+    if not sanctions.ready:
+        raise HTTPException(
+            503, "Sanctions lists are unavailable. Check /health for progress.", headers={"Retry-After": "5"},
+        )
     try:
-        report = analyze_wallet(wallet.address, wallet.network)
+        report = analyze_wallet(wallet.address, wallet.network, sanctions_limitations=sanctions.limitations())
     except InvalidWalletError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except IndexerUnavailableError as error:
