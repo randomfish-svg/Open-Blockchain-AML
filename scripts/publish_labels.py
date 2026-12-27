@@ -30,7 +30,7 @@ def github_token() -> str:
     if not token and shutil.which("secret-tool"):
         result = subprocess.run(
             ["secret-tool", "lookup", "service", "github.com", "repository", REPOSITORY],
-            capture_output=True, text=True,
+            capture_output=True, text=True, check=False,
         )
         if result.returncode == 0:
             token = result.stdout.strip()

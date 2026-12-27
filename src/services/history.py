@@ -2,7 +2,13 @@ import json
 from dataclasses import asdict
 
 from ..core.bitcoin import BitcoinTransaction
-from ..core.first_hop import AssetFlow, CategoryMatch, TagMatch, WalletLabel, WalletReport
+from ..core.first_hop import (
+    AssetFlow,
+    CategoryMatch,
+    TagMatch,
+    WalletLabel,
+    WalletReport,
+)
 from ..database.history import CheckEntry, insert_check, list_checks, read_report
 
 PAGE_SIZE = 20
