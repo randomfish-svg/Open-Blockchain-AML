@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,24 @@ class WalletLabel:
 
 
 @dataclass(frozen=True)
+class CategoryMatch:
+    entity: str
+    category: str
+    risk_score: int
+    incoming: bool
+    outgoing: bool
+
+
+@dataclass(frozen=True)
+class TagMatch:
+    entity: str
+    tags: dict[str, int]
+    risk_score: int
+    incoming: bool
+    outgoing: bool
+
+
+@dataclass(frozen=True)
 class Transfer:
     peer: str
     incoming: bool
@@ -43,9 +62,13 @@ class AssetFlow:
     possible_recipients: dict[str, int] = field(default_factory=dict)
     unassigned_incoming: int = 0
     unassigned_outgoing: int = 0
+    linked_senders: dict[str, str] = field(default_factory=dict)
+    linked_recipients: dict[str, str] = field(default_factory=dict)
 
-    def has_match(self, matches: dict[str, set[str]]) -> bool:
-        return any(peer in self.incoming or peer in self.outgoing for peer in matches)
+    def has_match(self, matches: Collection[str]) -> bool:
+        return any(not peers.keys().isdisjoint(matches) for peers in (
+            self.incoming, self.outgoing, self.linked_senders, self.linked_recipients,
+        ))
 
 
 @dataclass
@@ -65,12 +88,92 @@ class WalletReport:
     shared_transactions: list["BitcoinTransaction"] = field(default_factory=list)
     participant_labels: dict[str, WalletLabel] = field(default_factory=dict)
     participant_sanctions: dict[str, list[str]] = field(default_factory=dict)
+    category_matches: dict[str, CategoryMatch] = field(default_factory=dict)
+    tag_matches: dict[str, TagMatch] = field(default_factory=dict)
+
+    @property
+    def category_risk_score(self) -> int | None:
+        return self.wallet_label.category_risk_score if self.wallet_label else None
+
+    @property
+    def direct_risk_score(self) -> int | None:
+        if self.direct_sources:
+            return 100
+        if self.wallet_label:
+            return self.wallet_label.risk_score
+        return None if self.labels_error else 0
+
+    @property
+    def counterparty_labels(self) -> dict[str, CategoryMatch | TagMatch]:
+        """Return the strongest label signal for each direct counterparty."""
+        matches: dict[str, CategoryMatch | TagMatch] = dict(self.category_matches)
+        for peer, tag in self.tag_matches.items():
+            if peer not in matches or tag.risk_score > matches[peer].risk_score:
+                matches[peer] = tag
+        return matches
+
+    @property
+    def first_hop_risk_score(self) -> int | None:
+        if self.matches:
+            return 100
+        if self.category_matches or self.tag_matches:
+            return max(match.risk_score for match in self.counterparty_labels.values())
+        if not self.history_checked or self.limitations or self.labels_error:
+            return None
+        return 0
+
+    @property
+    def status(self) -> str:
+        if self.direct_sources:
+            return "direct"
+        first_hop = self.first_hop_risk_score
+        if first_hop and first_hop >= (self.direct_risk_score or 0):
+            return "first_hop"
+        if self.wallet_label and self.wallet_label.tag_risk_score > (self.category_risk_score or 0):
+            return "tag"
+        if self.category_risk_score:
+            return "category"
+        if self.limitations or self.labels_error:
+            return "incomplete"
+        return "no_match"
 
     @property
     def score(self) -> int | None:
-        if self.direct_sources or self.matches:
-            return 100
-        return None if self.limitations else 0
+        score = max(self.direct_risk_score or 0, self.first_hop_risk_score or 0)
+        if not score and (self.limitations or self.labels_error):
+            return None
+        return score
+
+    def check_counterparty_labels(self, labels: dict[str, WalletLabel]) -> None:
+        scored = {
+            peer: label for peer, label in labels.items()
+            if peer != self.address and label.risk_score
+        }
+        if not scored:
+            return
+        senders, recipients, possible = set(), set(), set()
+        for asset in self.assets.values():
+            senders.update(asset.incoming, asset.linked_senders)
+            recipients.update(asset.outgoing, asset.linked_recipients)
+            possible.update(asset.possible_senders, asset.possible_recipients)
+        for peer, label in scored.items():
+            incoming, outgoing = peer in senders, peer in recipients
+            if not (incoming or outgoing):
+                continue
+            if label.category_risk_score:
+                self.category_matches[peer] = CategoryMatch(
+                    label.entity, label.category, label.category_risk_score, incoming, outgoing,
+                )
+            tags = {name: score for name, score in label.tags.items() if score}
+            if tags:
+                self.tag_matches[peer] = TagMatch(label.entity, tags, max(tags.values()), incoming, outgoing)
+        review = possible.intersection(scored).difference(senders, recipients)
+        if review:
+            names = ", ".join(sorted({scored[peer].entity for peer in review}))
+            self.limitations.append(
+                f"Possible Bitcoin links to flagged addresses ({len(review)}): {names}. "
+                "Review multi-input transactions. These links alone do not raise the score."
+            )
 
     def add_transfer(self, transfer: Transfer, sanctions: dict[str, set[str]]) -> None:
         peer = transfer.peer

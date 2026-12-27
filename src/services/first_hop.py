@@ -5,11 +5,11 @@ from ..blockchain.evm import EVM_NETWORKS
 from ..blockchain.evm.history import load_history
 from ..core.bitcoin import BitcoinAnalysis
 from ..core.first_hop import WalletReport
-from ..core.wallet import normalize_wallet
+from ..core.wallet import InvalidWalletError, normalize_wallet
+from ..sanctions import SanctionsUnavailableError
 from ..sanctions.storage import load_sanctions
 from .indexers import get_indexer
-from .labels import find_exchanges, find_labels
-
+from .labels import LabelsUnavailableError, find_labels
 
 FIRST_HOP_CHAINS = {
     **{chain: network.name for chain, network in EVM_NETWORKS.items()},
@@ -18,54 +18,60 @@ FIRST_HOP_CHAINS = {
 FIRST_HOP_NETWORKS = tuple(FIRST_HOP_CHAINS.values())
 
 
-class IndexerUnavailable(RuntimeError):
+class IndexerUnavailableError(RuntimeError):
     pass
 
 
 def explore_wallet(address: str, network: str) -> WalletReport:
     address, chain = normalize_wallet(address, network)
     if chain not in FIRST_HOP_CHAINS:
-        raise ValueError("Select a network with first-hop data.")
+        raise InvalidWalletError("Select a network with first-hop data.")
     report = WalletReport(address)
     try:
         sanctions = load_sanctions(chain)
-    except RuntimeError as error:
+    except SanctionsUnavailableError as error:
         sanctions = {}
         report.limitations.append(f"Sanctions data unavailable. {error}")
 
     report.direct_sources = sanctions.get(address, set())
     try:
         load_first_hop(report, chain, sanctions)
-    except IndexerUnavailable as error:
+    except IndexerUnavailableError as error:
         report.limitations.append(f"Transfers unavailable. {error}")
-    add_graph_exchanges(report, chain, include_wallet=True)
+    add_first_hop_labels(report, chain, include_wallet=True)
     return report
 
 
-def add_graph_exchanges(report: WalletReport, chain: str, *, include_wallet: bool) -> None:
+def add_first_hop_labels(report: WalletReport, chain: str, *, include_wallet: bool) -> None:
+    if report.labels_error:
+        return
     wallets = {report.address} if include_wallet else set()
     for asset in report.assets.values():
         wallets.update(asset.incoming)
         wallets.update(asset.outgoing)
-        wallets.update(asset.possible_senders)
-        wallets.update(asset.possible_recipients)
     for tx in report.shared_transactions:
         wallets.update(tx.inputs)
         wallets.update(tx.outputs)
     wallets.discard(None)
-    if not wallets or report.labels_error:
+    if not include_wallet:
+        wallets.discard(report.address)
+    if not wallets:
         return
     try:
-        if report.shared_transactions:
-            report.participant_labels = find_labels(chain, wallets)
-            report.exchanges.update({
-                address: label.entity for address, label in report.participant_labels.items()
-                if label.category == "exchange"
-            })
-        else:
-            report.exchanges.update(find_exchanges(chain, wallets))
-    except RuntimeError as error:
+        labels = find_labels(chain, wallets)
+    except LabelsUnavailableError as error:
         report.labels_error = str(error)
+        return
+    if include_wallet:
+        report.wallet_label = labels.get(report.address)
+    report.check_counterparty_labels(labels)
+    report.exchanges.update({
+        address: label.entity for address, label in labels.items() if label.category == "exchange"
+    })
+    if report.shared_transactions:
+        report.participant_labels = labels
+        if report.wallet_label:
+            report.participant_labels[report.address] = report.wallet_label
 
 
 def load_first_hop(
@@ -93,7 +99,7 @@ def load_first_hop(
     try:
         client = get_indexer(EVM_NETWORKS[chain].chain_id)
     except RuntimeError as error:
-        raise IndexerUnavailable(str(error)) from error
+        raise IndexerUnavailableError(str(error)) from error
     report.history_checked = True
     report.history_provider = client.network.provider
     for transfers, warning in load_history(client, report.address):

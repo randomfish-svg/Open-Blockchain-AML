@@ -19,7 +19,6 @@ from src.services.aml_check import analyze_wallet
 from src.services.first_hop import explore_wallet
 from src.services.history import get_history, get_report
 
-
 WALLET = "1BitcoinEaterAddressDontSendf59kuE"
 PEER = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 OTHER = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
@@ -72,7 +71,7 @@ class BitcoinTests(unittest.TestCase):
             self.enterContext(patch(
                 f"src.services.{service}.load_sanctions", return_value={LISTED: {"OFAC"}},
             ))
-        self.enterContext(patch("src.services.labels.load_labels", return_value=[]))
+        self.labels = self.enterContext(patch("src.services.labels.load_labels", return_value=[]))
         self.indexer = self.enterContext(patch("src.services.first_hop.get_indexer"))
         self.http = self.enterContext(patch.object(indexers, "HTTPSConnection"))
         self.connection = self.http.return_value
@@ -109,6 +108,82 @@ class BitcoinTests(unittest.TestCase):
         self.assertEqual(report.score, 100)
         self.assertFalse(report.limitations)
         self.assertEqual(get_report(get_history()[0][0]), report)
+
+    def test_high_risk_sender_or_recipient_is_enough(self):
+        self.labels.return_value = [(PEER, "btc", "example", "darknet_market", "unknown", 100)]
+        for incoming in (True, False):
+            sender, recipient = (PEER, WALLET) if incoming else (WALLET, PEER)
+            self.response.read.return_value = page([transaction(1, [(sender, 100)], [(recipient, 90)])])
+            report = analyze_wallet(WALLET, "Bitcoin")
+            self.assertEqual(report.score, 100)
+            self.assertFalse(report.matches)
+            self.assertEqual(report.category_matches[PEER].incoming, incoming)
+            self.assertEqual(report.category_matches[PEER].outgoing, not incoming)
+            self.assertEqual(get_report(get_history()[0][0]), report)
+
+    def test_shared_payment_requires_a_contribution_but_does_not_assign_the_whole_amount(self):
+        self.labels.return_value = [(PEER, "btc", "example", "darknet_market", "unknown", 100)]
+        self.response.read.return_value = page([
+            transaction(1, [(WALLET, 40), (OTHER, 60)], [(PEER, 95)]),
+            transaction(2, [(PEER, 40), (OTHER, 60)], [(WALLET, 61), (OTHER, 30)]),
+        ])
+        report = analyze_wallet(WALLET, "Bitcoin")
+        self.assertEqual(report.score, 100)
+        self.assertTrue(report.category_matches[PEER].incoming)
+        self.assertTrue(report.category_matches[PEER].outgoing)
+        self.assertFalse(report.direct_sources or report.matches)
+        asset = report.assets[""]
+        self.assertFalse(asset.incoming or asset.outgoing)
+        self.assertEqual(asset.linked_recipients[PEER], f"{1:064x}")
+        self.assertEqual(asset.linked_senders[PEER], f"{2:064x}")
+        entry = get_history()[0][0]
+        self.assertEqual(get_report(entry), report)
+
+    def test_shared_input_alone_is_not_a_counterparty(self):
+        self.labels.return_value = [(PEER, "btc", "example", "darknet_market", "unknown", 100)]
+        self.response.read.return_value = page([
+            transaction(1, [(WALLET, 40), (PEER, 60)], [(OTHER, 95)]),
+        ])
+        report = analyze_wallet(WALLET, "Bitcoin")
+        self.assertFalse(report.category_matches)
+        self.assertEqual(report.score, 0)
+
+    def test_ambiguous_high_risk_payment_requires_review(self):
+        self.labels.return_value = [(PEER, "btc", "example", "darknet_market", "unknown", 100)]
+        self.response.read.return_value = page([
+            transaction(1, [(WALLET, 40), (OTHER, 60)], [(PEER, 60), (OTHER, 35)]),
+            transaction(2, [(PEER, 40), (OTHER, 60)], [(WALLET, 60)]),
+        ])
+        report = analyze_wallet(WALLET, "Bitcoin")
+        self.assertIsNone(report.score)
+        self.assertFalse(report.category_matches)
+        self.assertIn("example", " ".join(report.limitations))
+
+    def test_required_contribution_to_sanctioned_output_is_a_match(self):
+        self.response.read.return_value = page([
+            transaction(1, [(WALLET, 40), (OTHER, 60)], [(LISTED, 95)]),
+        ])
+        report = analyze_wallet(WALLET, "Bitcoin")
+        self.assertEqual(report.matches, {LISTED: {"OFAC"}})
+        self.assertEqual(report.score, 100)
+        self.assertFalse(report.category_matches)
+
+    def test_direct_tag_score_survives_history_and_ambiguous_link_does_not_override_it(self):
+        self.labels.return_value = [
+            (PEER, "btc", "example", "exchange", "hot", None, {"high_risk": 75}),
+            (OTHER, "btc", "other", "service", "unknown", None, {"scam": 95}),
+        ]
+        self.response.read.return_value = page([
+            transaction(1, [(WALLET, 40), (OTHER, 60)], [(PEER, 95)]),
+            transaction(2, [(OTHER, 40), (PEER, 60)], [(WALLET, 30), (PEER, 65)]),
+        ])
+        report = analyze_wallet(WALLET, "Bitcoin")
+        self.assertEqual(report.score, 75)
+        self.assertEqual(set(report.tag_matches), {PEER})
+        self.assertFalse(report.tag_matches[PEER].incoming)
+        self.assertIn("other", " ".join(report.limitations))
+        entry = get_history()[0][0]
+        self.assertEqual(get_report(entry), report)
 
     def test_multiple_senders_do_not_create_false_payments_or_scores(self):
         self.response.read.return_value = page([
@@ -181,7 +256,7 @@ class BitcoinTests(unittest.TestCase):
             transaction(3, [(OTHER, 75)], [(WALLET, 70)]),
         ])
         with patch("src.services.labels.load_labels", return_value=[
-            (PEER, "btc", "bitfinex", "exchange", "hot"),
+            (PEER, "btc", "bitfinex", "exchange", "hot", None),
         ]):
             report = analyze_wallet(WALLET, "Bitcoin")
         self.assertEqual(report.score, 0)
@@ -481,7 +556,7 @@ class BitcoinTests(unittest.TestCase):
             transaction(1, [(PEER, 120)], [(WALLET, 100)]),
         ])
         with patch("src.services.labels.load_labels", return_value=[
-            (PEER, "btc", "binance", "exchange", "hot"),
+            (PEER, "btc", "binance", "exchange", "hot", None),
         ]):
             analyze_wallet(WALLET, "Bitcoin")
             root = explore_wallet(WALLET, "Bitcoin")

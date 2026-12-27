@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 from src.blockchain.evm import ETHEREUM
 from src.blockchain.evm.indexers import Etherscan
 from src.core.first_hop import AssetFlow, WalletLabel, WalletReport
+from src.database.labels import LabelsUnavailableError
 from src.desktop import ASSETS
 from src.desktop.exchanges import exchange_icon
 from src.desktop.pages.aml_check import AmlCheckPage
@@ -23,6 +24,7 @@ from src.desktop.pages.fund_flows import calculate_shares
 from src.desktop.pages.graph_branch import GraphBranch
 from src.desktop.pages.graph_intelligence import GraphIntelligencePage
 from src.desktop.pages.interactive_graph import ROOT, InteractiveGraph
+from src.sanctions import SanctionsUnavailableError
 from src.services.first_hop import explore_wallet
 from src.services.labels import find_exchanges, find_labels
 
@@ -127,26 +129,39 @@ class GraphSearchTests(unittest.TestCase):
             [{"from": WALLET, "to": PEER, "value": "35"}],
         ]))
         self.save = self.enterContext(patch("src.services.history.insert_check"))
-        self.lookup = self.enterContext(patch("src.services.first_hop.find_exchanges", return_value={}))
+        self.lookup = self.enterContext(patch("src.services.first_hop.find_labels", return_value={}))
+        self.exchanges = {
+            WALLET: WalletLabel("binance", "exchange", "deposit"),
+            PEER: WalletLabel("okx", "exchange", "hot"),
+        }
 
     def test_graph_looks_up_root_and_peers_without_affecting_risk(self):
-        self.lookup.return_value = {WALLET: "binance", PEER: "okx"}
+        self.lookup.return_value = self.exchanges
         with patch("src.services.first_hop.load_sanctions", return_value={}):
             report = explore_wallet("0x" + "AB" * 20, "Ethereum")
         self.lookup.assert_called_once_with("evm", {WALLET, PEER})
-        self.assertEqual(report.exchanges, self.lookup.return_value)
+        self.assertEqual(report.exchanges, {WALLET: "binance", PEER: "okx"})
         self.assertEqual(report.score, 0)
 
     def test_missing_labels_do_not_block_transfers(self):
-        self.lookup.side_effect = RuntimeError("Exchange labels unavailable.")
+        self.lookup.side_effect = LabelsUnavailableError("Exchange labels unavailable.")
         with patch("src.services.first_hop.load_sanctions", return_value={}):
             report = explore_wallet(WALLET, "Ethereum")
         self.assertTrue(report.assets)
         self.assertEqual(report.labels_error, "Exchange labels unavailable.")
-        self.assertEqual(report.score, 0)
+        self.assertIsNone(report.score)
+
+    def test_graph_uses_the_same_direct_category_as_wallet_screening(self):
+        label = WalletLabel("example", "darknet_market", "unknown", 100)
+        self.lookup.return_value = {WALLET: label}
+        with patch("src.services.first_hop.load_sanctions", return_value={}):
+            report = explore_wallet(WALLET, "Ethereum")
+        self.assertEqual(report.wallet_label, label)
+        self.assertEqual(report.score, 100)
+        self.assertEqual(report.category_matches, {})
 
     def test_local_label_is_available_without_indexer(self):
-        self.lookup.return_value = {WALLET: "binance"}
+        self.lookup.return_value = {WALLET: self.exchanges[WALLET]}
         with (
             patch("src.services.first_hop.load_sanctions", return_value={}),
             patch("src.services.first_hop.get_indexer", side_effect=RuntimeError("Missing API key.")),
@@ -158,7 +173,7 @@ class GraphSearchTests(unittest.TestCase):
 
     def test_listed_wallet_still_has_a_graph(self):
         sanctions = {WALLET: {"OFAC"}, PEER: {"UK"}}
-        self.lookup.return_value = {WALLET: "binance", PEER: "okx"}
+        self.lookup.return_value = self.exchanges
         with patch("src.services.first_hop.load_sanctions", return_value=sanctions):
             report = explore_wallet(WALLET, "Ethereum")
         self.assertEqual(report.score, 100)
@@ -170,7 +185,7 @@ class GraphSearchTests(unittest.TestCase):
         self.save.assert_not_called()
 
     def test_missing_sanctions_are_disclosed(self):
-        with patch("src.services.first_hop.load_sanctions", side_effect=RuntimeError("No lists")):
+        with patch("src.services.first_hop.load_sanctions", side_effect=SanctionsUnavailableError("No lists")):
             report = explore_wallet(WALLET, "Ethereum")
         self.assertIn("Sanctions data unavailable", report.limitations[0])
         self.assertIsNone(report.score)

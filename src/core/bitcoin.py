@@ -57,18 +57,24 @@ class BitcoinAnalysis:
         asset.unassigned_incoming += max(0, net)
         asset.unassigned_outgoing += max(0, -net)
 
+        total_input = sum(tx.inputs.values())
         sides = []
         if address in tx.inputs:
-            sides.append((tx.outputs, asset.possible_recipients))
+            sides.append((tx.outputs, tx.inputs[address], asset.possible_recipients, asset.linked_recipients))
         if address in tx.outputs:
-            sides.append((tx.inputs, asset.possible_senders))
-        for candidates, counts in sides:
-            for peer in candidates:
+            sides.append((tx.inputs, tx.outputs[address], asset.possible_senders, asset.linked_senders))
+        for candidates, wallet_amount, counts, linked in sides:
+            for peer, amount in candidates.items():
                 if peer is None:
                     self.unidentified += 1
                 elif peer != address:
                     counts[peer] = counts.get(peer, 0) + 1
-                    if peer in sanctions:
+                    # The other inputs cannot fund this output alone, even before fees.
+                    if wallet_amount + amount > total_input:
+                        linked.setdefault(peer, tx.txid)
+                        if peer in sanctions:
+                            report.matches[peer] = sanctions[peer]
+                    elif peer in sanctions:
                         self.review.setdefault(peer, tx.txid)
 
     def summarize(self, report: WalletReport, sanctions: dict[str, set[str]]) -> None:
@@ -85,6 +91,8 @@ class BitcoinAnalysis:
         if self.unidentified:
             report.limitations.append(f"Unidentified Bitcoin scripts: {self.unidentified}.")
         for peer, txid in self.review.items():
+            if peer in report.matches:
+                continue
             sources = ", ".join(sorted(sanctions[peer]))
             report.limitations.append(
                 f"Review possible link to {peer} ({sources}) in transaction {txid}. "

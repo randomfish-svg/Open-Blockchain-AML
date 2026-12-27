@@ -6,12 +6,12 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from src.blockchain.evm.indexers import Etherscan, IndexerError
-from src.core.first_hop import WalletLabel
+from src.core.first_hop import Transfer, WalletLabel
+from src.database.labels import LabelsUnavailableError
 from src.sanctions.common import SanctionAddress
 from src.sanctions.storage import load_sanctions, save_addresses
 from src.services.aml_check import analyze_wallet, check_wallet
 from src.services.history import PAGE_SIZE, get_history, get_report
-
 
 WALLET = "0x" + "ab" * 20
 LISTED = "0x" + "cd" * 20
@@ -60,7 +60,7 @@ class WalletTests(unittest.TestCase):
         return {"status": "1", "result": rows}
 
     def test_direct_match_skips_indexer_and_key(self):
-        self.labels.return_value = [(LISTED, "eth", "binance", "exchange", "hot")]
+        self.labels.return_value = [(LISTED, "eth", "binance", "exchange", "hot", None)]
         report = analyze_wallet(LISTED, "Ethereum")
         self.assertEqual(report.wallet_label, WalletLabel("binance", "exchange", "hot"))
         self.assertEqual(report.direct_sources, {"OFAC", "UK"})
@@ -75,9 +75,9 @@ class WalletTests(unittest.TestCase):
             self.assertTrue(include_shared_evm)
             if addresses == {WALLET}:
                 self.assertEqual(self.requests, [])
-                return [(WALLET, chain, "binance", "exchange", "deposit")]
+                return [(WALLET, chain, "binance", "exchange", "deposit", None)]
             self.assertEqual(addresses, {LISTED, PEER})
-            return [(PEER, chain, "okx", "exchange", "unknown")]
+            return [(PEER, chain, "okx", "exchange", "unknown", None)]
 
         self.labels.side_effect = lookup
         self.history["txlist"] = [transfer(PEER, WALLET, 5)]
@@ -92,22 +92,72 @@ class WalletTests(unittest.TestCase):
         self.assertEqual(self.labels.call_count, 2)
 
     def test_known_wallet_does_not_change_risk(self):
-        self.labels.return_value = [(WALLET, "eth", "binance", "exchange", "hot")]
+        self.labels.return_value = [(WALLET, "eth", "binance", "exchange", "hot", None)]
         report = analyze_wallet(WALLET, "Ethereum")
         self.assertEqual(report.score, 0)
         self.assertTrue(report.history_checked)
         self.assertEqual(len(self.requests), 3)
 
+    def test_direct_counterparty_risk_survives_partial_history(self):
+        self.labels.side_effect = [[], [(PEER, "eth", "example", "darknet_market", "unknown", 100)]]
+        self.history["txlist"] = [transfer(PEER, WALLET, 5)]
+        self.history["tokentx"] = [transfer(
+            WALLET, PEER, 1, contractAddress=TOKEN, tokenSymbol="USD", tokenDecimal="6"
+        )]
+        self.history["txlistinternal"] = IndexerError("Timeout")
+        notifications = []
+        report = analyze_wallet(WALLET, "Ethereum", lambda: notifications.append(True))
+        self.assertEqual(notifications, [True])
+        self.assertTrue(report.limitations)
+        self.assertTrue(report.category_matches[PEER].incoming)
+        self.assertTrue(report.category_matches[PEER].outgoing)
+        self.assertFalse(report.matches)
+        self.assertIsNone(report.category_risk_score)
+        self.assertEqual(report.score, 100)
+        entry = get_history()[0][0]
+        self.assertEqual(entry.status, "first_hop")
+        self.assertEqual(get_report(entry), report)
+
+    def test_incoming_category_score_is_inherited_without_a_false_100_notification(self):
+        self.labels.side_effect = [[], [(PEER, "eth", "example", "exchange", "hot", 75)]]
+        self.history["txlist"] = [transfer(PEER, WALLET, 5)]
+        report = analyze_wallet(WALLET, "Ethereum", self.fail)
+        self.assertEqual(report.score, 75)
+        self.assertEqual(report.first_hop_risk_score, 75)
+        self.assertEqual(get_history()[0][0].status, "first_hop")
+
+    def test_direct_tag_wins_over_smaller_peer_risk(self):
+        self.labels.side_effect = [
+            [(WALLET, "eth", "example", "exchange", "hot", 25, {"high_risk": 75, "no_kyc": 65})],
+            [(PEER, "eth", "other", "exchange", "hot", 65)],
+        ]
+        self.history["txlist"] = [transfer(WALLET, PEER, 5)]
+        report = analyze_wallet(WALLET, "Ethereum")
+        self.assertEqual((report.direct_risk_score, report.first_hop_risk_score), (75, 65))
+        self.assertEqual(report.score, 75)
+        self.assertEqual(report.status, "tag")
+        self.assertEqual(get_report(get_history()[0][0]), report)
+
+    def test_peer_inherited_risk_does_not_spread_to_a_second_hop(self):
+        self.history["txlist"] = [transfer(LISTED, WALLET, 5)]
+        self.assertEqual(analyze_wallet(WALLET, "Ethereum").score, 100)
+        with patch("src.services.first_hop.load_history", return_value=[
+            ([Transfer(WALLET, True, 5, "ETH", 18)], ""),
+        ]) as history:
+            report = analyze_wallet(PEER, "Ethereum")
+        self.assertEqual(report.score, 0)
+        history.assert_called_once()
+
     def test_known_wallet_without_indexer_keeps_label_and_reports_incomplete(self):
         self.key.side_effect = RuntimeError("test-secret")
-        self.labels.return_value = [(WALLET, "eth", "binance", "exchange", "deposit")]
+        self.labels.return_value = [(WALLET, "eth", "binance", "exchange", "deposit", None)]
         report = analyze_wallet(WALLET, "Ethereum")
         self.assertIsNone(report.score)
         self.assertEqual(report.wallet_label.role, "deposit")
         self.assertNotIn(b"test-secret", self.history_path.read_bytes())
 
     def test_missing_labels_preserve_sanctions_check(self):
-        self.labels.side_effect = RuntimeError("Wallet labels unavailable.")
+        self.labels.side_effect = LabelsUnavailableError("Wallet labels unavailable.")
         self.history["txlist"] = [transfer(LISTED, WALLET, 5)]
         report = analyze_wallet(WALLET, "Ethereum")
         self.assertEqual(report.labels_error, "Wallet labels unavailable.")

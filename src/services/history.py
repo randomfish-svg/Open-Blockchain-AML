@@ -2,9 +2,8 @@ import json
 from dataclasses import asdict
 
 from ..core.bitcoin import BitcoinTransaction
-from ..core.first_hop import AssetFlow, WalletLabel, WalletReport
+from ..core.first_hop import AssetFlow, CategoryMatch, TagMatch, WalletLabel, WalletReport
 from ..database.history import CheckEntry, insert_check, list_checks, read_report
-
 
 PAGE_SIZE = 20
 
@@ -14,21 +13,14 @@ def save_check(address: str, network: str, report: WalletReport | None) -> None:
         insert_check(address, network, None, "failed", None)
         return
 
-    if report.direct_sources:
-        status = "direct"
-    elif report.matches:
-        status = "first_hop"
-    elif report.limitations:
-        status = "incomplete"
-    else:
-        status = "no_match"
-
     snapshot = {
         "direct_sources": sorted(report.direct_sources),
         "history_checked": report.history_checked,
         "history_provider": report.history_provider,
         "history_note": report.history_note,
         "matches": {peer: sorted(sources) for peer, sources in report.matches.items()},
+        "category_matches": {peer: asdict(match) for peer, match in report.category_matches.items()},
+        "tag_matches": {peer: asdict(match) for peer, match in report.tag_matches.items()},
         "assets": [asdict(asset) for asset in report.assets.values()],
         "limitations": report.limitations,
         "wallet_label": asdict(report.wallet_label) if report.wallet_label else None,
@@ -44,7 +36,7 @@ def save_check(address: str, network: str, report: WalletReport | None) -> None:
             peer: asdict(label) for peer, label in report.participant_labels.items()
         }
         snapshot["participant_sanctions"] = report.participant_sanctions
-    insert_check(address, network, report.score, status, json.dumps(snapshot))
+    insert_check(address, network, report.score, report.status, json.dumps(snapshot))
 
 
 def get_history(page: int = 0) -> tuple[list[CheckEntry], int]:
@@ -69,6 +61,10 @@ def get_report(entry: CheckEntry) -> WalletReport:
             },
             participant_sanctions=data.get("participant_sanctions", {}),
             matches={peer: set(names) for peer, names in data["matches"].items()},
+            category_matches={
+                peer: CategoryMatch(**match) for peer, match in data.get("category_matches", {}).items()
+            },
+            tag_matches={peer: TagMatch(**match) for peer, match in data.get("tag_matches", {}).items()},
             assets={asset["contract"]: AssetFlow(**asset) for asset in data["assets"]},
             limitations=data["limitations"],
             wallet_label=WalletLabel(**data["wallet_label"]) if data.get("wallet_label") else None,

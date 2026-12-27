@@ -1,11 +1,17 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ...services.history import PAGE_SIZE, CheckEntry, get_history, get_report
-
 
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
@@ -27,6 +33,8 @@ STYLE = """
 RESULTS = {
     "direct": "Direct match",
     "first_hop": "First-hop match",
+    "category": "Category risk",
+    "tag": "Tag risk",
     "no_match": "No match",
     "incomplete": "Incomplete",
     "failed": "Failed",
@@ -126,7 +134,7 @@ class HistoryPage(QScrollArea):
         grid.addWidget(QLabel(RESULTS[entry.status]), row, 2)
 
         risk = QLabel(str(entry.score) if entry.score is not None else "—")
-        if entry.score is None:
+        if entry.score is None or 0 < entry.score < 100:
             color, background = "#99610b", "#fff4d9"
         elif entry.score == 100:
             color, background = "#c52e49", "#ffebee"
