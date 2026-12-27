@@ -26,7 +26,6 @@ from src.desktop.pages.interactive_graph import ROOT, InteractiveGraph
 from src.services.first_hop import explore_wallet
 from src.services.labels import find_exchanges, find_labels
 
-
 WALLET = "0x" + "ab" * 20
 PEER = "0x" + "cd" * 20
 
@@ -37,7 +36,10 @@ class ExchangeLookupTests(unittest.TestCase):
         self.enterContext(patch("src.database.labels.DATABASE_PATH", self.path))
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript("""
+                PRAGMA user_version = 3;
                 CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT);
+                CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT, default_risk_score INTEGER);
+                CREATE TABLE entity_tags (entity_id INTEGER, tag_id INTEGER);
                 CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, category_id INTEGER);
                 CREATE TABLE addresses (
                     address TEXT, chain TEXT, entity_id INTEGER, is_active INTEGER,
@@ -65,6 +67,18 @@ class ExchangeLookupTests(unittest.TestCase):
         wallets = {f"0x{i:040x}" for i in range(2000)}
         self.assertEqual(find_exchanges("evm", wallets | {WALLET}), {WALLET: "binance"})
 
+    def test_tags_follow_resolved_entity_and_do_not_leak_between_chains(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                INSERT INTO tags VALUES (1, 'high_risk', 75), (2, 'no_kyc', 65), (3, 'info', NULL);
+                INSERT INTO entity_tags VALUES (1, 1), (1, 2), (1, 3);
+            """)
+        label = find_labels("polygon", {WALLET})[WALLET]
+        self.assertEqual(label.tags, {"high_risk": 75, "no_kyc": 65, "info": None})
+        self.assertEqual(label.risk_score, 75)
+        self.assertEqual(find_labels("arbitrum", {WALLET})[WALLET].tags, {})
+        self.assertNotIn(PEER, find_labels("evm", {PEER}))
+
     def test_exact_bridge_blocks_shared_exchange_and_conflicts_have_no_logo(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.executemany("INSERT INTO addresses VALUES (?, 'polygon', ?, 1, 0, 'hot')", [
@@ -76,9 +90,11 @@ class ExchangeLookupTests(unittest.TestCase):
 
     def test_missing_database_is_not_created_by_lookup(self):
         path = self.path.with_name("absent.db")
-        with patch("src.database.labels.DATABASE_PATH", path):
-            with self.assertRaisesRegex(RuntimeError, "Wallet labels unavailable"):
-                find_exchanges("evm", {WALLET})
+        with (
+            patch("src.database.labels.DATABASE_PATH", path),
+            self.assertRaisesRegex(RuntimeError, "Wallet labels unavailable"),
+        ):
+            find_exchanges("evm", {WALLET})
         self.assertFalse(path.exists())
 
     def test_conflicting_shared_roles_preserve_the_exchange_only(self):

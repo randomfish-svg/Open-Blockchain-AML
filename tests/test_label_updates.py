@@ -4,6 +4,7 @@ import sqlite3
 import unittest
 from contextlib import closing
 from datetime import date
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scripts.build_labels import build_release
 from src.database import labels
-from src.database.label_snapshot import read_version
+from src.database.label_snapshot import check_snapshot, read_version
 from src.database.migrate_labels import migrate_labels
 from src.services import label_updates
 from src.services.labels import find_labels
@@ -78,6 +79,26 @@ class LabelUpdateTests(unittest.TestCase):
             label_updates.update_labels(self.fail)
         self.assertEqual(self.requests, [])
 
+    def test_signed_v3_category_risk_survives_upgrade_to_v4(self):
+        with closing(sqlite3.connect(self.source)) as db, db:
+            db.execute("""
+                UPDATE entities SET category_id = (SELECT id FROM categories WHERE name = 'darknet_market')
+            """)
+            db.execute("ALTER TABLE categories DROP COLUMN default_risk_score")
+            db.execute("PRAGMA user_version = 3")
+            db.execute("UPDATE metadata SET value = '3' WHERE key = 'schema_version'")
+        with patch("scripts.build_labels.SCHEMA_VERSION", 3), patch(
+            "scripts.build_labels.check_snapshot", partial(check_snapshot, schema=3)
+        ):
+            self.publish(2)
+        label_updates.update_labels(self.assertTrue)
+        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].category_risk_score, 100)
+        migrate_labels(self.source)
+        self.publish(3)
+        label_updates.update_labels(self.assertTrue)
+        self.assertEqual(read_version(self.path), "2026-01-03")
+        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].category_risk_score, 100)
+
     def test_local_edits_survive_an_update(self):
         label_updates.update_labels(self.assertTrue)
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -103,9 +124,11 @@ class LabelUpdateTests(unittest.TestCase):
         label_updates.update_labels(self.assertTrue)
         original = self.path.read_bytes()
         self.publish(2)
-        with patch.object(label_updates, "urlopen", side_effect=URLError("offline")):
-            with self.assertRaisesRegex(RuntimeError, "connection"):
-                label_updates.update_labels(self.assertTrue)
+        with (
+            patch.object(label_updates, "urlopen", side_effect=URLError("offline")),
+            self.assertRaisesRegex(RuntimeError, "connection"),
+        ):
+            label_updates.update_labels(self.assertTrue)
         archive = self.latest / "labels.db.zst"
         compressed = archive.read_bytes()
         archive.write_bytes(compressed[:-5])

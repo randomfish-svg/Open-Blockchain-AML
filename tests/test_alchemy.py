@@ -11,7 +11,6 @@ from src.services.aml_check import analyze_wallet
 from src.services.first_hop import explore_wallet
 from src.services.history import get_history, get_report
 
-
 WALLET = "0x" + "ab" * 20
 PEER = "0x" + "cd" * 20
 LISTED = "0x" + "ef" * 20
@@ -70,8 +69,8 @@ class AlchemyTests(unittest.TestCase):
                 self.labels.assert_called_with(chain, {PEER}, include_shared_evm=True)
                 self.key.assert_called_with("Alchemy")
                 self.assertEqual(self.api.call_count, 2)
-                for call, field in zip(self.api.call_args_list, ("toAddress", "fromAddress")):
-                    client, path, body = call.args
+                for call, field in zip(self.api.call_args_list, ("toAddress", "fromAddress"), strict=True):
+                    client, _, body = call.args
                     self.assertEqual(client.network.host, f"{prefix}-mainnet.g.alchemy.com")
                     self.assertEqual(body["method"], "alchemy_getAssetTransfers")
                     params = body["params"][0]
@@ -129,8 +128,8 @@ class AlchemyTests(unittest.TestCase):
 
     def test_graph_uses_labels_and_keeps_outgoing_hit_after_incoming_failure(self):
         self.labels.return_value = [
-            (WALLET, "eth", "binance", "exchange", "deposit"),
-            (LISTED, "avaxc", "okx", "exchange", "hot"),
+            (WALLET, "eth", "binance", "exchange", "deposit", None),
+            (LISTED, "avaxc", "okx", "exchange", "hot", None),
         ]
         self.api.side_effect = [IndexerError("Timeout"), page(event(WALLET, LISTED, 5, "erc20"))]
         report = explore_wallet(WALLET, "Avalanche C-Chain")

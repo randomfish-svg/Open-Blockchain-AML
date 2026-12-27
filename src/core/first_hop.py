@@ -10,6 +10,16 @@ class WalletLabel:
     entity: str
     category: str
     role: str
+    category_risk_score: int | None = None
+    tags: dict[str, int | None] = field(default_factory=dict, hash=False)
+
+    @property
+    def tag_risk_score(self) -> int:
+        return max((score for score in self.tags.values() if score), default=0)
+
+    @property
+    def risk_score(self) -> int:
+        return max(self.category_risk_score or 0, self.tag_risk_score)
 
 
 @dataclass(frozen=True)
