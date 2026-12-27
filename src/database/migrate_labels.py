@@ -2,7 +2,15 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .labels import DATABASE_PATH
+from .labels import DATABASE_PATH, SCHEMA_VERSION, V3_CATEGORY_RISK
+
+RISK_COLUMN = """
+    default_risk_score INTEGER CHECK (
+        default_risk_score IS NULL OR (
+            typeof(default_risk_score) = 'integer' AND default_risk_score BETWEEN 0 AND 100
+        )
+    )
+"""
 
 
 def check_label_tables(db: sqlite3.Connection, version: int) -> None:
@@ -19,6 +27,8 @@ def check_label_tables(db: sqlite3.Connection, version: int) -> None:
 
     if version >= 3:
         required["tags"].add("default_risk_score")
+    if version >= 4:
+        required["categories"].add("default_risk_score")
 
     for table, columns in required.items():
         rows = db.execute("SELECT name FROM pragma_table_info(?)", (table,))
@@ -70,28 +80,26 @@ def migrate_labels(path: Path = DATABASE_PATH) -> None:
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (1, 2, 3):
+        if not 1 <= version <= SCHEMA_VERSION:
             raise RuntimeError("Unsupported labels.db schema version.")
         check_label_tables(db, version)
         metadata = db.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
         if metadata != (str(version),):
             raise RuntimeError("Inconsistent labels.db schema version.")
-        if version == 3:
+        if version == SCHEMA_VERSION:
             return
         if version == 1:
             create_tag_tables(db)
 
-        db.execute("""
-            ALTER TABLE tags ADD COLUMN default_risk_score INTEGER CHECK (
-                default_risk_score IS NULL OR (
-                    typeof(default_risk_score) = 'integer' AND default_risk_score BETWEEN 0 AND 100
-                )
-            )
-        """)
-        seed = Path(__file__).with_name("seed_tags_v3.sql")
-        db.execute(seed.read_text(encoding="utf-8"))
-        db.execute("UPDATE metadata SET value = '3' WHERE key = 'schema_version'")
-        db.execute("PRAGMA user_version = 3")
+        if version < 3:
+            db.execute(f"ALTER TABLE tags ADD COLUMN {RISK_COLUMN}")
+            seed = Path(__file__).with_name("seed_tags_v3.sql")
+            db.execute(seed.read_text(encoding="utf-8"))
+
+        db.execute(f"ALTER TABLE categories ADD COLUMN {RISK_COLUMN}")
+        db.execute(f"UPDATE categories AS c SET default_risk_score = {V3_CATEGORY_RISK}")
+        db.execute("UPDATE metadata SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 if __name__ == "__main__":

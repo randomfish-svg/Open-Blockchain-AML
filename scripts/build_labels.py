@@ -10,9 +10,8 @@ from tempfile import TemporaryDirectory
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from src.database.label_snapshot import CHUNK_SIZE, SCHEMA_VERSION, check_snapshot, zstd
-from src.database.labels import DATABASE_PATH
-
+from src.database.label_snapshot import CHUNK_SIZE, check_snapshot, zstd
+from src.database.labels import DATABASE_PATH, SCHEMA_VERSION
 
 SIGNING_KEY = Path.home() / ".config" / "open-blockchain-aml" / "labels-signing.key"
 RELEASES = DATABASE_PATH.parents[1] / "releases"
@@ -37,7 +36,7 @@ def build_release(source: Path, destination: Path, version: date, key: Ed25519Pr
         with closing(sqlite3.connect(snapshot)) as db, db:
             db.executemany("INSERT OR REPLACE INTO metadata(key, value) VALUES (?, ?)", [
                 ("data_version", version.isoformat()),
-                ("attribution", "Open-Blockchain-AML-Data by CitrusAML"),
+                ("attribution", "Open-Blockchain-AML-Data"),
                 ("source_notice", f"https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases/tag/{tag}"),
             ])
 

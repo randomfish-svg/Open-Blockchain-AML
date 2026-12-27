@@ -31,7 +31,7 @@ class LabelSchemaTests(unittest.TestCase):
     def test_upgrade_preserves_entities_and_assigns_no_tags(self):
         migrate_labels(self.path)
         migrate_labels(self.path)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (4,))
         self.assertEqual(self.db.execute("SELECT * FROM entities").fetchall(), [(5, "example", 1)])
         scores = dict(self.db.execute("SELECT name, default_risk_score FROM tags"))
         self.assertEqual(scores, {
@@ -40,8 +40,28 @@ class LabelSchemaTests(unittest.TestCase):
             "un_sanctioned": 100,
         })
         self.assertEqual(self.db.execute("SELECT * FROM entity_tags").fetchall(), [])
-        self.assertEqual(self.db.execute("SELECT name FROM categories ORDER BY id").fetchall(),
-                         [("exchange",), ("darknet_market",)])
+        categories = dict(self.db.execute("SELECT name, default_risk_score FROM categories"))
+        self.assertEqual(categories, {"exchange": None, "darknet_market": 100})
+
+    def test_v3_upgrade_preserves_tags_and_only_seeds_category_risk_once(self):
+        with self.db:
+            create_tag_tables(self.db)
+            self.db.execute("ALTER TABLE tags ADD COLUMN default_risk_score INTEGER")
+            self.db.execute("INSERT INTO tags VALUES (12, 'scam', 81)")
+            self.db.execute("PRAGMA user_version = 3")
+            self.db.execute("UPDATE metadata SET value = '3' WHERE key = 'schema_version'")
+        migrate_labels(self.path)
+        self.assertEqual(self.db.execute("SELECT * FROM tags").fetchall(), [(12, "scam", 81)])
+        query = "SELECT default_risk_score FROM categories WHERE name = 'darknet_market'"
+        self.assertEqual(self.db.execute(query).fetchone(), (100,))
+        with self.db:
+            update = "UPDATE categories SET default_risk_score = ? WHERE name = 'darknet_market'"
+            for value in (-1, 101, 2.5, "invalid"):
+                with self.subTest(value=value), self.assertRaises(sqlite3.IntegrityError):
+                    self.db.execute(update, (value,))
+            self.db.execute(update, (None,))
+        migrate_labels(self.path)
+        self.assertEqual(self.db.execute(query).fetchone(), (None,))
 
     def test_upgrade_preserves_existing_tag_ids_and_links(self):
         with self.db:

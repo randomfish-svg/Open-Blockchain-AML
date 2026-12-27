@@ -2,9 +2,11 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "labels.db"
+SCHEMA_VERSION = 4
+SUPPORTED_SCHEMAS = (3, SCHEMA_VERSION)
 BATCH_SIZE = 900
+V3_CATEGORY_RISK = "CASE WHEN c.name = 'darknet_market' THEN 100 END"
 
 
 def load_labels(

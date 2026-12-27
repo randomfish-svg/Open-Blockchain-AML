@@ -1,10 +1,11 @@
 import hashlib
 import sqlite3
 import sys
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from typing import Callable
 
+from .labels import SCHEMA_VERSION, SUPPORTED_SCHEMAS
 from .migrate_labels import check_label_tables
 
 if sys.version_info >= (3, 14):
@@ -13,7 +14,6 @@ else:
     from backports import zstd
 
 
-SCHEMA_VERSION = 3
 TABLES = {"metadata", "categories", "entities", "sources", "addresses", "tags", "entity_tags"}
 CHUNK_SIZE = 1024 * 1024
 
@@ -24,16 +24,19 @@ def read_version(path: Path) -> str | None:
         return row[0] if row else None
 
 
-def check_snapshot(path: Path, version: str, cancelled: Callable[[], bool]) -> dict[str, int]:
+def check_snapshot(
+    path: Path, version: str, cancelled: Callable[[], bool], schema: int = SCHEMA_VERSION,
+) -> dict[str, int]:
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema = OFF")
         db.set_progress_handler(cancelled, 100000)
         tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-        if tables != TABLES or db.execute("PRAGMA user_version").fetchone() != (SCHEMA_VERSION,):
+        stored_schema = db.execute("PRAGMA user_version").fetchone()[0]
+        if schema not in SUPPORTED_SCHEMAS or tables != TABLES or stored_schema != schema:
             raise RuntimeError("Unexpected labels database schema.")
-        check_label_tables(db, SCHEMA_VERSION)
+        check_label_tables(db, schema)
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
-        if metadata.get("schema_version") != str(SCHEMA_VERSION) or metadata.get("data_version") != version:
+        if metadata.get("schema_version") != str(schema) or metadata.get("data_version") != version:
             raise RuntimeError("Incorrect labels database version.")
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
             raise RuntimeError("Labels database failed the SQLite integrity check.")

@@ -2,11 +2,11 @@ import hashlib
 import json
 import shutil
 import sqlite3
+from collections.abc import Callable
 from datetime import date
 from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -16,13 +16,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from ..database import labels
 from ..database.label_snapshot import (
     CHUNK_SIZE,
-    SCHEMA_VERSION,
     check_snapshot,
     read_version,
     unpack_snapshot,
     zstd,
 )
-
 
 RELEASES = "https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases"
 PUBLIC_KEY = Ed25519PublicKey.from_public_bytes(bytes.fromhex(
@@ -43,14 +41,20 @@ def load_manifest(url: str, cancelled: Callable[[], bool]) -> dict:
         raise RuntimeError("The wallet label release signature is invalid.") from error
     try:
         manifest = json.loads(payload)
-        if manifest["schema_version"] != SCHEMA_VERSION:
+        schema = manifest["schema_version"]
+        if type(schema) is not int or schema not in labels.SUPPORTED_SCHEMAS:
             raise RuntimeError("Update the app to use this wallet label release.")
         if date.fromisoformat(manifest["version"]).isoformat() != manifest["version"]:
             raise ValueError
         for item in (manifest["archive"], manifest["database"]):
-            if not isinstance(item["size"], int) or item["size"] <= 0 or len(item["sha256"]) != 64:
+            if type(item["size"]) is not int or item["size"] <= 0 or len(item["sha256"]) != 64:
                 raise ValueError
-        if not isinstance(manifest["counts"], dict):
+        counts = manifest["counts"]
+        if not isinstance(counts, dict):
+            raise TypeError
+        if set(counts) != {"addresses", "entities"} or any(
+            type(count) is not int or count <= 0 for count in counts.values()
+        ):
             raise ValueError
     except (ValueError, KeyError, TypeError) as error:
         raise RuntimeError("Invalid wallet label release details.") from error
@@ -116,7 +120,8 @@ def update_labels(
             progress("Unpacking wallet labels…")
             unpack_snapshot(archive, snapshot, database["size"], database["sha256"], cancelled)
             progress("Verifying wallet labels…")
-            if check_snapshot(snapshot, version, cancelled) != manifest["counts"]:
+            counts = check_snapshot(snapshot, version, cancelled, manifest["schema_version"])
+            if counts != manifest["counts"]:
                 raise RuntimeError("Wallet label counts do not match the release.")
             if cancelled():
                 return
