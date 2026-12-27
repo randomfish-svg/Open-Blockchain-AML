@@ -34,6 +34,29 @@ def read_version(path: Path) -> str | None:
         return row[0] if row else None
 
 
+def labels_empty(path: Path) -> bool:
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+            db.execute("PRAGMA trusted_schema = OFF")
+            if not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+                return True
+            schema = db.execute("PRAGMA user_version").fetchone()[0]
+            if schema not in SUPPORTED_SCHEMAS:
+                raise RuntimeError("Unsupported labels.db schema. Restore a supported database.")
+            check_label_tables(db, schema)
+            table = "address_entries" if schema >= 5 else "addresses"
+            return db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is None
+    except sqlite3.Error as error:
+        raise RuntimeError("Cannot read labels.db. Check file access and database integrity.") from error
+
+
+def labels_available(path: Path) -> bool:
+    try:
+        return path.is_file() and not labels_empty(path)
+    except RuntimeError:
+        return False
+
+
 def check_snapshot(
     path: Path, version: str, cancelled: Callable[[], bool], schema: int = SCHEMA_VERSION,
 ) -> dict[str, int]:

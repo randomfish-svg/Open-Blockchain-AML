@@ -42,4 +42,5 @@ __pycache__/
 # Local label releases and installation staging
 /data/releases/
 /data/databases/.labels-*/
+/data/databases/.labels-update.lock
 labels-signing.key

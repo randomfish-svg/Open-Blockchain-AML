@@ -1,6 +1,6 @@
 import sys
 
-from PySide6.QtCore import QSize, Qt, QThreadPool
+from PySide6.QtCore import QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -13,10 +13,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..services.label_updates import update_labels
+from ..services.label_sync import LabelStatus, LabelSync
 from ..services.tokens import update_tokens
 from . import ASSETS
 from .data_updates import UpdateStatus
+from .label_sync import LabelIndicator, LabelSetup
 from .pages.aml_check import AmlCheckPage
 from .pages.graph_intelligence import GraphIntelligencePage
 from .pages.history import HistoryPage
@@ -52,7 +53,7 @@ STYLE = """
 """
 
 
-def create_sidebar(pages: QStackedWidget) -> QWidget:
+def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
     sidebar = QWidget()
     sidebar.setObjectName("sidebar")
     sidebar.setFixedWidth(242)
@@ -89,7 +90,7 @@ def create_sidebar(pages: QStackedWidget) -> QWidget:
         navigation.addButton(button, index)
         if title == "Settings":
             menu.addStretch()
-            menu.addWidget(UpdateStatus(sidebar, update_labels, "Retry label update"))
+            menu.addWidget(indicator)
             menu.addWidget(UpdateStatus(sidebar, update_tokens, "Retry token update"))
         menu.addWidget(button)
         pages.addWidget(page_class())
@@ -112,6 +113,44 @@ def create_sidebar(pages: QStackedWidget) -> QWidget:
     return sidebar
 
 
+class DesktopWindow(QStackedWidget):
+    labels_changed = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Open Blockchain AML")
+        self.setWindowIcon(QIcon(str(ASSETS / "mark.svg")))
+        self.resize(1200, 780)
+        self.setStyleSheet(STYLE)
+        self.setup = LabelSetup()
+        self.addWidget(self.setup)
+        self.workspace = QWidget()
+        self.addWidget(self.workspace)
+        self.indicator = LabelIndicator()
+        self.sync = LabelSync(self.labels_changed.emit)
+        self.labels_changed.connect(self.show_label_status)
+        self.setup.retry.clicked.connect(self.sync.start)
+        self.indicator.retry.clicked.connect(self.sync.start)
+        QApplication.instance().aboutToQuit.connect(self.sync.stop)
+        self.sync.start()
+
+    @Slot(object)
+    def show_label_status(self, status: LabelStatus) -> None:
+        if not status.ready:
+            self.setup.show_status(status)
+            self.setCurrentWidget(self.setup)
+            return
+        if self.workspace.layout() is None:
+            layout = QHBoxLayout(self.workspace)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            pages = QStackedWidget(objectName="workspace")
+            layout.addWidget(create_sidebar(pages, self.indicator))
+            layout.addWidget(pages, 1)
+        self.setCurrentWidget(self.workspace)
+        self.indicator.show_status(status)
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.aboutToQuit.connect(lambda: QThreadPool.globalInstance().waitForDone())
@@ -120,20 +159,7 @@ def main() -> int:
     font.setPixelSize(15)
     app.setFont(font)
 
-    window = QWidget()
-    window.setWindowTitle("Open Blockchain AML")
-    window.setWindowIcon(QIcon(str(ASSETS / "mark.svg")))
-    window.resize(1200, 780)
-    window.setStyleSheet(STYLE)
-
-    layout = QHBoxLayout(window)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(0)
-    pages = QStackedWidget()
-    pages.setObjectName("workspace")
-    layout.addWidget(create_sidebar(pages))
-    layout.addWidget(pages, 1)
-
+    window = DesktopWindow()
     window.show()
     return app.exec()
 

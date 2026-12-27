@@ -20,6 +20,7 @@ from ..database.label_snapshot import (
     CHUNK_SIZE,
     archive_files,
     check_snapshot,
+    labels_empty,
     read_version,
     unpack_snapshot,
     zstd,
@@ -77,10 +78,11 @@ def verify_manifest(payload: bytes, signature: bytes) -> dict:
 
 
 def download_archive(
-    url: str, path: Path, info: dict, progress: Callable[[str], None], cancelled: Callable[[], bool],
+    url: str, path: Path, info: dict, progress: Callable[[int], None], cancelled: Callable[[], bool],
 ) -> None:
     checksum = hashlib.sha256()
     size = info["size"]
+    percent = -1
     with path.open("xb") as output:
         for name, part in archive_files(info).items():
             if cancelled():
@@ -96,23 +98,52 @@ def download_archive(
                     digest.update(chunk)
                     checksum.update(chunk)
                     output.write(chunk)
-                    progress(f"Downloading wallet labels… {output.tell() * 100 // size}%")
+                    current = output.tell() * 100 // size
+                    if current != percent:
+                        percent = current
+                        progress(percent)
             if output.tell() - start != part["size"] or digest.hexdigest() != part["sha256"]:
                 raise RuntimeError(f"Wallet label file {name} is incomplete or damaged.")
         if output.tell() != size or checksum.hexdigest() != info["sha256"]:
             raise RuntimeError("Wallet label download is incomplete or damaged.")
 
 
+def database_revision(path: Path) -> tuple[int, ...] | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    # Reading a wallet or verifying the installed snapshot can change its access time.
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def verify_installed_labels(path: Path, version: str, cancelled: Callable[[], bool]) -> None:
+    tag = date.fromisoformat(version).strftime("v%Y.%m.%d")
+    installed = load_manifest(f"{RELEASES}/download/{tag}", cancelled)
+    checksum = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(CHUNK_SIZE):
+            if cancelled():
+                raise InterruptedError
+            checksum.update(chunk)
+    if installed["version"] != version or installed["database"]["sha256"] != checksum.hexdigest():
+        raise RuntimeError("Local wallet labels were edited. Automatic updates are paused.")
+
+
 def update_labels(
     progress: Callable[[str], None] = print,
     cancelled: Callable[[], bool] = lambda: False,
+    *,
+    download_progress: Callable[[int], None] | None = None,
 ) -> None:
     path = labels.DATABASE_PATH
     try:
-        original = path.stat() if path.exists() else None
-        current = read_version(path) if original else None
-        if original and not current:
-            return
+        original = database_revision(path)
+        current = None
+        if original and not labels_empty(path):
+            current = read_version(path)
+            if not current:
+                return
 
         progress("Checking wallet label updates…")
         manifest = load_manifest(f"{RELEASES}/latest/download", cancelled)
@@ -120,12 +151,8 @@ def update_labels(
         if cancelled() or (current and version <= current):
             return
         if current:
-            previous = date.fromisoformat(current).strftime("v%Y.%m.%d")
-            installed = load_manifest(f"{RELEASES}/download/{previous}", cancelled)
-            with path.open("rb") as file:
-                checksum = hashlib.file_digest(file, "sha256").hexdigest()
-            if installed["version"] != current or installed["database"]["sha256"] != checksum:
-                raise RuntimeError("Local wallet labels were edited. Automatic updates are paused.")
+            progress("Checking installed wallet labels…")
+            verify_installed_labels(path, current, cancelled)
 
         if cancelled():
             return
@@ -140,7 +167,8 @@ def update_labels(
             snapshot = Path(folder) / "labels.db"
             tag = date.fromisoformat(version).strftime("v%Y.%m.%d")
             url = f"{RELEASES}/download/{tag}"
-            download_archive(url, archive, manifest["archive"], progress, cancelled)
+            report = download_progress or (lambda value: progress(f"Downloading wallet labels… {value}%"))
+            download_archive(url, archive, manifest["archive"], report, cancelled)
             progress("Unpacking wallet labels…")
             unpack_snapshot(archive, snapshot, database["size"], database["sha256"], cancelled)
             progress("Verifying wallet labels…")
@@ -149,7 +177,7 @@ def update_labels(
                 raise RuntimeError("Wallet label counts do not match the release.")
             if cancelled():
                 return
-            if (path.stat() if path.exists() else None) != original or any(path.parent.glob("labels.db-*")):
+            if database_revision(path) != original or any(path.parent.glob(f"{path.name}-*")):
                 raise RuntimeError("The local labels database changed. Retry the update.")
             snapshot.replace(path)
     except InterruptedError:
