@@ -1,6 +1,12 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
 )
 
 from ...core.first_hop import WalletReport
@@ -31,7 +37,7 @@ class HopGraph(QFrame):
         self.details.hide()
         self.details.clicked.connect(lambda: self.open_transactions())
         self.filter = QComboBox(self)
-        self.filter.addItems(["All addresses", "With amounts", "Possible only"])
+        self.filter.addItems(["All addresses", "With amounts", "Without amounts"])
         self.filter.setAccessibleName("Bitcoin connection type")
         self.filter.setFixedSize(180, 34)
         self.filter.hide()
@@ -120,14 +126,16 @@ class HopGraph(QFrame):
             return
         self.all_flows = incoming, outgoing
         summary = []
-        for title, items in zip(("Inputs", "Outputs"), self.all_flows):
+        for title, items in zip(("Inputs", "Outputs"), self.all_flows, strict=True):
             possible = sum(not item.amount for item in items)
             if possible:
-                summary.append(f"{title} · {len(items) - possible:,} with amounts · {possible:,} possible")
+                summary.append(f"{title} · {len(items) - possible:,} with amounts · {possible:,} without")
         self.filter.setVisible(bool(summary))
         self.legend.setVisible(bool(summary))
         if summary:
-            hint = "Orange dashes mean the addresses shared a transaction. The exact payment is unknown."
+            hint = "Dashed lines show shared transactions without an exact payment amount."
+            if any(item.linked_txid and item.sources for items in self.all_flows for item in items):
+                hint += " Red dashes mark risk matches where the other inputs cannot cover the output."
             if self.canvas.has_details:
                 hint += " Click the tx count to see the inputs and outputs."
             else:

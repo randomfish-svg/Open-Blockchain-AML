@@ -16,14 +16,16 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.first_hop import WalletLabel, WalletReport
-from ...core.wallet import matching_networks
+from ...core.wallet import InvalidWalletError, matching_networks
+from ...sanctions import SanctionsUnavailableError
 from ...services.aml_check import analyze_wallet
+from ...services.first_hop import IndexerUnavailableError
 from ...services.history import CheckEntry
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
 from .fund_flows import FundFlows
 from .hop_graph import HopGraph
-from .risk_score import RiskScoreCard
+from .risk_score import RiskScoreCard, describe_risk
 from .wallet_form import STYLE, NetworkPicker
 
 
@@ -39,7 +41,7 @@ class WalletCheck(QObject):
     def run(self) -> None:
         try:
             report = analyze_wallet(self.address, self.network, self.match_found.emit)
-        except (ValueError, RuntimeError) as error:
+        except (InvalidWalletError, IndexerUnavailableError, SanctionsUnavailableError) as error:
             self.finished.emit("\n".join([str(error), *getattr(error, "__notes__", [])]))
         except Exception:
             self.finished.emit("Wallet check failed. Please retry.")
@@ -217,7 +219,7 @@ class AmlCheckPage(QScrollArea):
 
     @Slot()
     def show_match(self) -> None:
-        self.risk_card.show_score(100, "First-hop sanctions")
+        self.risk_card.show_score(100, "First-hop risk")
 
     def show_saved_report(self, entry: CheckEntry, report: WalletReport) -> None:
         self.clear_result()
@@ -257,41 +259,16 @@ class AmlCheckPage(QScrollArea):
             self.message.show()
             return
 
-        notes = []
+        scope, notes = describe_risk(result)
         if saved:
             timestamp = saved.checked_at.astimezone().strftime("%Y-%m-%d %H:%M:%S")
-            notes.append(f"Saved check · {timestamp} (local time)")
+            notes.insert(0, f"Saved check · {timestamp} (local time)")
         if result.save_error:
             notes.append(result.save_error)
-        if result.labels_error:
-            notes.append(result.labels_error)
         self.show_wallet_label(result.wallet_label)
         self.graph.set_report(result)
-        if result.direct_sources:
-            scope = "Direct sanctions"
-            names = ", ".join(sorted(result.direct_sources))
-            notes.append(f"Wallet listed by {names}. No history requested.")
-        elif not result.history_checked:
-            scope = "Local sanctions lists"
-            if result.limitations:
-                notes.extend(result.limitations)
-            else:
-                notes.append("Direct address check only. First-hop data is unavailable for this network.")
-        else:
-            scope = "Sanctions · wallet + first hop"
-            if result.history_note:
-                notes.append(f"{result.history_provider} · {result.history_note}")
-            if result.matches:
-                scope = "First-hop sanctions"
-                names = ", ".join(sorted(set().union(*result.matches.values())))
-                notes.append(f"Sanctioned counterparties ({len(result.matches)}) · {names}")
-            if result.assets:
-                self.flows.show_report(result, self.network_picker.currentText())
-            elif not result.limitations and not result.history_note:
-                source = result.history_provider or "The indexer"
-                notes.append(f"{source} returned no incoming or outgoing transfers with a positive value.")
-            if result.limitations:
-                notes.append("Partial history. " + " ".join(result.limitations))
+        if result.assets:
+            self.flows.show_report(result, self.network_picker.currentText())
         if link:
             side, peer = link
             btc = result.assets.get("")

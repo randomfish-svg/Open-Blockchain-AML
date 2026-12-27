@@ -1,10 +1,18 @@
 from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import QIcon, QResizeEvent
 from PySide6.QtWidgets import (
-    QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
+    QBoxLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ...core.first_hop import WalletReport
+from ...core.wallet import InvalidWalletError
 from ...services.first_hop import explore_wallet
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
@@ -15,7 +23,6 @@ from .graph_canvas import NodeKey
 from .hop_graph import HopGraph
 from .interactive_graph import InteractiveGraph
 from .wallet_form import STYLE, NetworkPicker
-
 
 GUIDE = "Double-click to expand · Drag to move or pan · Scroll to zoom · Click to copy"
 
@@ -31,7 +38,7 @@ class GraphSearch(QObject):
     def run(self) -> None:
         try:
             report = explore_wallet(self.address, self.network)
-        except (ValueError, RuntimeError) as error:
+        except InvalidWalletError as error:
             self.finished.emit(str(error))
         except Exception:
             self.finished.emit("Could not load the graph. Retry the search.")
@@ -179,7 +186,7 @@ class GraphIntelligencePage(QWidget):
 
         notes = []
         self.canvas.exchanges = result.exchanges.copy()
-        self.canvas.participant_labels = result.participant_labels
+        self.canvas.participant_labels = result.participant_labels.copy()
         entity = result.exchanges.get(result.address)
         if entity:
             self.address_icon.setIcon(exchange_icon(entity))
@@ -191,7 +198,7 @@ class GraphIntelligencePage(QWidget):
         if result.history_note:
             notes.append(result.history_note)
         if result.shared_transactions:
-            notes.append("Dashed links show possible connections. Click the tx count for details.")
+            notes.append("Dashed links have no exact payment amount. Click the tx count for details.")
         if result.limitations:
             notes.append("Partial data. " + " ".join(result.limitations))
         elif not result.assets and not result.history_note:
@@ -260,6 +267,7 @@ class GraphIntelligencePage(QWidget):
 
         address = key[0]
         self.canvas.exchanges.update(result.exchanges)
+        self.canvas.participant_labels.update(result.participant_labels)
         if result.assets or not result.limitations:
             self.reports[address] = result
         asset = result.assets.get(self.picker.currentData())

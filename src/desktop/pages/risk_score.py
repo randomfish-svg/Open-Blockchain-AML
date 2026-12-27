@@ -1,6 +1,78 @@
 from PySide6.QtCore import QLineF, QPointF, Qt
-from PySide6.QtGui import QColor, QConicalGradient, QPainter, QPaintEvent, QPen, QRadialGradient
+from PySide6.QtGui import (
+    QColor,
+    QConicalGradient,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ...core.first_hop import TagMatch, WalletReport
+from ..exchanges import exchange_name
+
+
+def describe_counterparties(report: WalletReport) -> list[str]:
+    groups = {}
+    for match in report.counterparty_labels.values():
+        if isinstance(match, TagMatch):
+            reason = ", ".join(sorted(tag for tag, score in match.tags.items() if score == match.risk_score))
+        else:
+            reason = match.category
+        name = f"{exchange_name(match.entity)} ({reason.replace('_', ' ')})"
+        if match.incoming:
+            groups.setdefault((match.risk_score, "Incoming"), []).append(name)
+        if match.outgoing:
+            groups.setdefault((match.risk_score, "Outgoing"), []).append(name)
+
+    notes = []
+    for (score, direction), peers in sorted(groups.items(), reverse=True):
+        names = ", ".join(sorted(set(peers)))
+        unit = "counterparty" if len(peers) == 1 else "counterparties"
+        notes.append(f"{direction} · Risk {score} · {len(peers)} {unit} · {names}")
+    return notes
+
+
+def describe_risk(report: WalletReport) -> tuple[str, list[str]]:
+    notes = []
+    scope = "Wallet + first hop" if report.history_checked else "Direct check"
+    if report.labels_error:
+        notes.append(report.labels_error)
+    if report.direct_sources:
+        scope = "Direct sanctions"
+        names = ", ".join(sorted(report.direct_sources))
+        notes.append(f"Wallet listed by {names}. No history requested.")
+    elif report.history_note:
+        notes.append(f"{report.history_provider} · {report.history_note}")
+    elif not report.limitations:
+        if not report.history_checked:
+            notes.append("Direct address check only. First-hop data is unavailable for this network.")
+        elif not report.assets:
+            source = report.history_provider or "The indexer"
+            notes.append(f"{source} returned no incoming or outgoing transfers with a positive value.")
+
+    if report.wallet_label and report.category_risk_score:
+        category = report.wallet_label.category.replace("_", " ").capitalize()
+        notes.append(f"Wallet category · {category} · Risk {report.category_risk_score}/100")
+        if report.status == "category":
+            scope = category
+    if report.wallet_label and report.wallet_label.tags:
+        for tag, score in sorted(report.wallet_label.tags.items()):
+            risk = f"Risk {score}/100" if score is not None else "Unscored"
+            notes.append(f"Wallet tag · {tag.replace('_', ' ')} · {risk}")
+        if report.status == "tag":
+            scope = "Wallet tag"
+    if report.matches:
+        scope = "First-hop sanctions"
+        names = ", ".join(sorted(set().union(*report.matches.values())))
+        notes.append(f"Sanctioned counterparties ({len(report.matches)}) · {names}")
+    if report.category_matches or report.tag_matches:
+        if report.status == "first_hop" and not report.matches:
+            scope = "First-hop risk"
+        notes.extend(describe_counterparties(report))
+    notes.extend(report.limitations)
+    return scope, notes
 
 
 class RiskGauge(QWidget):
@@ -98,6 +170,9 @@ class RiskScoreCard(QFrame):
         elif score is None:
             level, color, background = "Incomplete", "#99610b", "#fff4d9"
             self.match.setText("Partial data")
+        elif score > 0:
+            level, color, background = "Risk detected", "#99610b", "#fff4d9"
+            self.match.setText("Match found")
         else:
             level, color, background = "Low risk", "#087754", "#e7f8f2"
             self.match.setText("No match")

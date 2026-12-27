@@ -3,13 +3,21 @@ from dataclasses import dataclass
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QTabBar,
-    QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QTabBar,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ...core.first_hop import AssetFlow, WalletReport
 from ...services.tokens import LIST_NAME, get_flow_assets
-
+from ..exchanges import exchange_name
 
 TITLE = "color: #191c2d; font-size: 18px; font-weight: 600;"
 COLORS = ("#6745ed", "#18b6a4", "#5389f7", "#f4ac45")
@@ -31,6 +39,7 @@ class Share:
     color: str
     sources: str = ""
     possible_count: int = 0
+    linked_txid: str = ""
 
     @property
     def graph_label(self) -> str:
@@ -52,6 +61,7 @@ def calculate_shares(
     amounts: dict[str, int], matches: dict[str, set[str]],
     possible: dict[str, int] | None = None, unassigned: int = 0,
     participant_sanctions: dict[str, list[str]] | None = None,
+    linked: dict[str, str] | None = None,
 ) -> list[Share]:
     possible = possible or {}
     total = sum(amounts.values()) + unassigned
@@ -63,23 +73,28 @@ def calculate_shares(
         shares.append(Share(address, amounts[address], total, color, sources, possible.get(address, 0)))
     if possible:
         sanctions = participant_sanctions or {}
+        linked = linked or {}
         candidates = sorted(possible.keys() - amounts.keys(), key=lambda a: (-possible[a], a))
         for address in candidates:
-            sources = ", ".join(sanctions.get(address, ()))
-            shares.append(Share(address, 0, total, UNASSIGNED, sources, possible[address]))
-        if sanctions:
-            shares.sort(key=lambda item: not item.sources)
+            txid = linked.get(address, "")
+            sources = matches.get(address, ()) if txid else sanctions.get(address, ())
+            color = RED if txid and sources else UNASSIGNED
+            shares.append(Share(address, 0, total, color, ", ".join(sorted(sources)), possible[address], txid))
+        shares.sort(key=lambda item: (not item.sources, not (item.amount or item.linked_txid)))
     return shares
 
 
 def graph_flows(asset: AssetFlow, report: WalletReport) -> tuple[list[Share], list[Share]]:
+    matches = report.matches.copy()
+    for peer, match in report.counterparty_labels.items():
+        matches.setdefault(peer, {exchange_name(match.entity)})
     incoming = calculate_shares(
-        asset.incoming, report.matches, asset.possible_senders, asset.unassigned_incoming,
-        report.participant_sanctions,
+        asset.incoming, matches, asset.possible_senders, asset.unassigned_incoming,
+        report.participant_sanctions, asset.linked_senders,
     )
     outgoing = calculate_shares(
-        asset.outgoing, report.matches, asset.possible_recipients, asset.unassigned_outgoing,
-        report.participant_sanctions,
+        asset.outgoing, matches, asset.possible_recipients, asset.unassigned_outgoing,
+        report.participant_sanctions, asset.linked_recipients,
     )
     return incoming, outgoing
 
@@ -98,7 +113,7 @@ class AssetPicker(QComboBox):
         self.show_unlisted.setStyleSheet("color: #535b71; font-size: 13px;")
         self.show_unlisted.setToolTip(
             f"{LIST_NAME} matches tokens by network and contract. "
-            "Listing does not guarantee safety. Sanctions matches are always shown."
+            "Listing does not guarantee safety. Risk matches are always shown."
         )
         self.show_unlisted.toggled.connect(self.toggle_unlisted)
 
@@ -131,8 +146,10 @@ class AssetPicker(QComboBox):
             if not listed:
                 source = "Unlisted" if self.assets.symbols else "Unknown"
                 label = source + " · " + label
-        if asset.has_match(self.report.matches):
+        if asset.has_match(self.report.matches.keys()):
             label = "Sanctions match · " + label
+        elif asset.has_match(self.report.category_matches) or asset.has_match(self.report.tag_matches):
+            label = "Counterparty risk · " + label
         self.addItem(label, asset.contract)
         self.setItemData(self.count() - 1, asset, self.FLOW_ROLE)
         self.setItemData(self.count() - 1, (source + "\n" + asset.contract).strip(), Qt.ToolTipRole)

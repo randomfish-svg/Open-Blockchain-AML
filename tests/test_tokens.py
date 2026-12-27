@@ -10,13 +10,12 @@ from urllib.error import URLError
 from PySide6.QtWidgets import QApplication
 
 from src.blockchain.evm import NETWORKS
-from src.core.first_hop import AssetFlow, WalletReport
+from src.core.first_hop import AssetFlow, WalletLabel, WalletReport
 from src.database import tokens
 from src.desktop.pages.aml_check import AmlCheckPage
 from src.desktop.pages.graph_intelligence import GraphIntelligencePage
 from src.services.history import get_history, get_report, save_check
 from src.services.tokens import CHECK_INTERVAL, LIST_URL, get_flow_assets, update_tokens
-
 
 CONTRACT = "0x" + "ab" * 20
 OTHER = "0x" + "cd" * 20
@@ -69,9 +68,11 @@ class TokenListTests(unittest.TestCase):
     def test_interrupted_first_download_and_retry(self):
         update_tokens(self.assertTrue, cancelled=lambda: True)
         self.assertFalse(tokens.DATABASE_PATH.exists())
-        with patch("src.services.tokens.download_token_list", return_value=b'{"tokens":['):
-            with self.assertRaisesRegex(RuntimeError, "Invalid"):
-                update_tokens(self.assertTrue)
+        with (
+            patch("src.services.tokens.download_token_list", return_value=b'{"tokens":['),
+            self.assertRaisesRegex(RuntimeError, "Invalid"),
+        ):
+            update_tokens(self.assertTrue)
         self.assertFalse(tokens.DATABASE_PATH.exists())
         update_tokens(self.assertTrue)
         self.assertEqual(tokens.load_symbols(1)[CONTRACT], "USDT")
@@ -87,13 +88,15 @@ class TokenListTests(unittest.TestCase):
     def test_invalid_updates_and_network_failure_preserve_cache(self):
         update_tokens(self.assertTrue)
         self.clock.return_value += CHECK_INTERVAL
-        with patch("src.services.tokens.urlopen", side_effect=URLError("offline")):
-            with self.assertRaisesRegex(RuntimeError, "connection"):
-                update_tokens(self.assertTrue)
+        with (
+            patch("src.services.tokens.urlopen", side_effect=URLError("offline")),
+            self.assertRaisesRegex(RuntimeError, "connection"),
+        ):
+            update_tokens(self.assertTrue)
         rows = self.document["tokens"]
         for major, items in [
             (0, rows), (1, rows[:-1]), (2, rows[1:-1]),
-            (2, rows + [dict(rows[-1], address=CONTRACT)]),
+            (2, [*rows, dict(rows[-1], address=CONTRACT)]),
             (2, [*rows[:-1], dict(rows[-1], address="0x1")]),
         ]:
             with self.subTest(major=major, size=len(items)):
@@ -121,6 +124,23 @@ class TokenListTests(unittest.TestCase):
         self.assertEqual([a.contract for a in polygon.visible], [flagged, ""])
         self.assertEqual(report.assets[CONTRACT].symbol, "Wrong")
         self.assertEqual(report.score, 100)
+
+    def test_high_risk_category_stays_visible_on_an_unlisted_token(self):
+        update_tokens(self.assertTrue)
+        report = WalletReport(WALLET, history_checked=True, assets={
+            "": AssetFlow("ETH", 18, ""),
+            OTHER: AssetFlow("TOKEN", 6, OTHER, outgoing={PEER: 22}),
+        })
+        report.check_counterparty_labels({
+            PEER: WalletLabel("example", "darknet_market", "unknown", 100),
+        })
+        aml = AmlCheckPage()
+        self.addCleanup(aml.close)
+        aml.show_result(report)
+        self.assertEqual(aml.flows.picker.currentData(), OTHER)
+        self.assertIn("Counterparty risk", aml.flows.picker.currentText())
+        self.assertEqual(aml.graph.flows[1][0].sources, "Example")
+        self.assertIn("1 counterparty", aml.message.text())
 
     def test_saved_report_and_graph_reveal_all_transfers_on_demand(self):
         update_tokens(self.assertTrue)

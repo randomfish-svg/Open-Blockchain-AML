@@ -11,7 +11,6 @@ from ..blockchain.evm import NETWORKS
 from ..core.first_hop import AssetFlow, WalletReport
 from ..database import tokens
 
-
 LIST_URL = "https://tokens.uniswap.org/"
 LIST_NAME = "Uniswap Labs Default"
 CHAIN_IDS = {network.name: network.chain_id for network in NETWORKS}
@@ -104,18 +103,19 @@ def get_flow_assets(report: WalletReport, network: str) -> FlowAssets:
     except (OSError, sqlite3.Error):
         symbols = {}
 
+    risky_peers = report.matches.keys() | report.counterparty_labels.keys()
     visible = []
     hidden = []
     for asset in report.assets.values():
         symbol = symbols.get(asset.contract.lower())
         if symbol:
             visible.append(replace(asset, symbol=symbol))
-        elif not asset.contract or asset.has_match(report.matches):
+        elif not asset.contract or asset.has_match(risky_peers):
             visible.append(asset)
         else:
             hidden.append(asset)
     visible.sort(key=lambda a: (
-        not a.has_match(report.matches), bool(a.contract), a.symbol.lower(), a.contract,
+        not a.has_match(risky_peers), bool(a.contract), a.symbol.lower(), a.contract,
     ))
     hidden.sort(key=lambda a: (a.symbol.lower(), a.contract))
     return FlowAssets(visible, hidden, symbols)

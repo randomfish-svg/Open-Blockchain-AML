@@ -138,6 +138,16 @@ class BitcoinTests(unittest.TestCase):
         self.assertEqual(asset.linked_senders[PEER], f"{2:064x}")
         entry = get_history()[0][0]
         self.assertEqual(get_report(entry), report)
+        aml = AmlCheckPage()
+        self.addCleanup(aml.close)
+        aml.show_saved_report(entry, get_report(entry))
+        self.assertEqual(aml.risk_card.source.text(), "First-hop risk")
+        self.assertIn("Example", aml.message.text())
+        for shares in aml.graph.flows:
+            self.assertEqual(shares[0].address, PEER)
+            self.assertEqual(shares[0].sources, "Example")
+            self.assertEqual(shares[0].graph_label, "1 tx")
+        aml.graph.canvas.grab()
 
     def test_shared_input_alone_is_not_a_counterparty(self):
         self.labels.return_value = [(PEER, "btc", "example", "darknet_market", "unknown", 100)]
@@ -184,6 +194,13 @@ class BitcoinTests(unittest.TestCase):
         self.assertIn("other", " ".join(report.limitations))
         entry = get_history()[0][0]
         self.assertEqual(get_report(entry), report)
+        aml = AmlCheckPage()
+        self.addCleanup(aml.close)
+        aml.show_saved_report(entry, get_report(entry))
+        self.assertEqual(aml.risk_card.gauge.number.text(), "75")
+        self.assertIn("Outgoing · Risk 75", aml.message.text())
+        self.assertIn("high risk", aml.message.text())
+        self.assertNotIn("Risk 100", aml.message.text())
 
     def test_multiple_senders_do_not_create_false_payments_or_scores(self):
         self.response.read.return_value = page([

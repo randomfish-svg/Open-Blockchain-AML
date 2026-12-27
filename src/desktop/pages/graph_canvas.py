@@ -2,15 +2,22 @@ from math import ceil, sqrt
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QIcon, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen, QPolygonF,
-    QResizeEvent, QTransform,
+    QColor,
+    QIcon,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+    QPolygonF,
+    QResizeEvent,
+    QTransform,
 )
 from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
 from .fund_flows import RED, Share, short_address
-
 
 ROW_HEIGHT = 56
 ROOT = ("", -1)
@@ -29,7 +36,7 @@ def arrange_peers(
         left = anchor.x() - width / 2 + direction * column * (width + 60)
         heights = [36 if compact and not peers[key].sources else 48 for key in group]
         top = anchor.y() - (sum(heights) + 8 * (len(group) - 1)) / 2
-        for key, height in zip(group, heights):
+        for key, height in zip(group, heights, strict=True):
             positions[key] = QRectF(left, top, width, height)
             top += height + 8
     return positions
@@ -249,7 +256,10 @@ class GraphCanvas(QWidget):
                 painter.setPen(QColor("#846027"))
                 label = self.participant_labels.get(share.address)
                 name = exchange_name(label.entity) if label else "Unlabeled"
-                if share.sources:
+                if share.sources and share.linked_txid:
+                    name = share.sources
+                    painter.setPen(QColor("#c52e49"))
+                elif share.sources:
                     name = f"Review · {share.sources}"
                 name = painter.fontMetrics().elidedText(name, Qt.ElideRight, width)
                 painter.drawText(text.adjusted(0, 20, -54, -2), Qt.AlignVCenter, name)
@@ -266,7 +276,9 @@ class GraphCanvas(QWidget):
             painter.drawText(text.adjusted(0, 3, 0, -23), Qt.AlignVCenter, address)
             text.adjust(0, 21, 0, -3)
             painter.setPen(QColor("#c52e49" if share.sources else "#535b71"))
-            painter.drawText(text, Qt.AlignVCenter, share.sources)
+            width = int(text.width()) - painter.fontMetrics().horizontalAdvance(share.graph_label) - 6
+            source = painter.fontMetrics().elidedText(share.sources, Qt.ElideRight, max(0, width))
+            painter.drawText(text, Qt.AlignVCenter, source)
         else:
             painter.drawText(text, Qt.AlignVCenter, address)
         if not flows:
@@ -340,7 +352,9 @@ class GraphCanvas(QWidget):
                 tip = f"{exchange_name(entity)}\n{address}" if entity else address
                 share = self.peers[key]
                 if share.sources:
-                    tip += f"\nSanctions lists: {share.sources}"
+                    tip += f"\nRisk signal: {share.sources}"
+                if share.linked_txid:
+                    tip += f"\nDirect link: the other inputs cannot cover the output.\n{share.linked_txid}"
                 if share.possible_count:
                     role = "input" if side == 0 else "output"
                     unit = "transaction" if share.possible_count == 1 else "transactions"

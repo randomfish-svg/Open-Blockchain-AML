@@ -1,8 +1,17 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel,
-    QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ...core.first_hop import WalletReport
@@ -45,7 +54,8 @@ class BitcoinTransactions(QDialog):
         layout.addWidget(QLabel("Transactions with multiple input addresses", objectName="heading"))
         hint = QLabel(
             "Each row totals one address within this transaction. "
-            "The inputs cannot be matched to individual outputs with certainty."
+            "A direct link is established when the other inputs cannot cover the output. "
+            "The exact amount contributed may still be unknown."
         )
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -104,7 +114,7 @@ class BitcoinTransactions(QDialog):
         tx = self.transactions[index]
         self.txid.setText(tx.txid)
         self.hint.setText("Click a row to copy the full address.")
-        for (title, heading, table), amounts in zip(self.tables, (tx.inputs, tx.outputs)):
+        for (title, heading, table), amounts in zip(self.tables, (tx.inputs, tx.outputs), strict=True):
             heading.setText(f"{title} ({len(amounts):,})   ·   {btc(sum(amounts.values()))}")
             table.clear()
             ordered = sorted(amounts, key=lambda a: (

@@ -5,8 +5,7 @@ from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 from ..exchanges import exchange_name
 from .fund_flows import Share, short_address
 from .graph_branch import GraphBranch
-from .graph_canvas import ROOT, GraphCanvas, NodeKey, ROW_HEIGHT
-
+from .graph_canvas import ROOT, ROW_HEIGHT, GraphCanvas, NodeKey
 
 MIN_ZOOM = 0.25
 MAX_ZOOM = 3.0
@@ -36,6 +35,7 @@ class InteractiveGraph(GraphCanvas):
     def clear_search(self) -> None:
         self.copy_timer.stop()
         self.exchanges.clear()
+        self.participant_labels.clear()
         self.layouts.clear()
         self.layout_key = None
 
@@ -148,14 +148,17 @@ class InteractiveGraph(GraphCanvas):
                 QToolTip.showText(event.globalPosition().toPoint(), "Click to view transactions", self)
             else:
                 address = self.address if key == ROOT else key[0]
-                entity = self.exchanges.get(address)
+                label = self.participant_labels.get(address)
+                entity = label.entity if label else self.exchanges.get(address)
                 tip = f"{exchange_name(entity)}\n{address}" if entity else address
                 if key != ROOT:
                     share = self.peers[key]
                     if key not in self.branch_flows:
                         tip += f" · {share.graph_label}"
                         if share.possible_count:
-                            tip += f"\nPossible links in {share.possible_count} multi-source tx"
+                            tip += f"\nShared transactions: {share.possible_count}"
+                        if share.linked_txid:
+                            tip += f"\nDirect link in {share.linked_txid}"
                     if share.sources:
                         tip += f" · {share.sources}"
                 for branch in self.branches:

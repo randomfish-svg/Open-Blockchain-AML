@@ -233,6 +233,41 @@ class GraphInteractionTests(unittest.TestCase):
         self.assertFalse(page.canvas.exchanges)
         self.assertEqual(page.address_icon.icon().cacheKey(), page.search_icon.cacheKey())
 
+    def test_expansion_keeps_bitcoin_labels_separate_from_root_report(self):
+        page = GraphIntelligencePage()
+        self.addCleanup(page.close)
+        page.network_picker.setCurrentText("Bitcoin")
+        root = WalletReport(WALLET, assets={"": AssetFlow("BTC", 8, "", {PEER: 25})})
+        page.show_graph(root)
+        child = "bc1q" + "a" * 38
+        label = WalletLabel("example", "darknet_market", "unknown", 100)
+        page.reports[PEER] = WalletReport(
+            PEER, assets={"": AssetFlow("BTC", 8, "", possible_senders={child: 1})},
+            participant_labels={child: label},
+        )
+        page.expand_wallet((PEER, 0))
+        self.assertEqual(page.canvas.participant_labels[child], label)
+        self.assertFalse(root.participant_labels)
+        page.clear_graph()
+        self.assertFalse(page.canvas.participant_labels)
+
+    def test_wallet_check_explains_category_risk_without_claiming_sanctions(self):
+        page = AmlCheckPage()
+        self.addCleanup(page.close)
+        label = WalletLabel("example", "darknet_market", "unknown", 100)
+        page.show_result(WalletReport(WALLET, wallet_label=label, history_checked=True))
+        self.assertEqual(page.risk_card.source.text(), "Darknet market")
+        self.assertEqual(page.risk_card.gauge.number.text(), "100")
+        self.assertIn("Darknet market", page.message.text())
+
+    def test_numeric_category_risk_is_not_shown_as_no_match(self):
+        page = AmlCheckPage()
+        self.addCleanup(page.close)
+        label = WalletLabel("example", "example_category", "unknown", 75)
+        page.show_result(WalletReport(WALLET, wallet_label=label))
+        self.assertEqual(page.risk_card.gauge.number.text(), "75")
+        self.assertEqual(page.risk_card.match.text(), "Match found")
+
     def test_wallet_check_shows_role_and_graph_icons_across_assets(self):
         page = AmlCheckPage()
         self.addCleanup(page.close)
