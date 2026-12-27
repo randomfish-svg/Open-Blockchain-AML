@@ -1,5 +1,6 @@
 /AGENTS.md
 /INDEXERS.md
+/tests/
 /data/databases/settings.db
 /data/databases/settings.db-*
 settings.key
