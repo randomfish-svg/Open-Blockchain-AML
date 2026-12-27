@@ -16,19 +16,30 @@
 
 ## Quick start
 
-Use **Python 3.14** and Git. The commands below run on Linux and macOS.
+Use **Python 3.14** and Git. On Linux or macOS, clone the repository and activate a virtual environment.
 
 ```bash
 git clone https://github.com/randomfish-svg/Open-Blockchain-AML.git
 cd Open-Blockchain-AML
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
+```
+
+On **Windows PowerShell**, replace the last two commands with `py -3.14 -m venv .venv` and `.\.venv\Scripts\Activate.ps1`.
+
+Choose [Desktop](#desktop) for the graphical app or [Local API](#local-api) for a server.
+
+Both modes download [signed wallet labels](https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases) on first launch. Allow about **9 GB of free space** for the current archive and database. Later launches use the installed labels while checking for updates in the background.
+
+### Desktop
+
+```bash
 python -m pip install -r src/desktop/requirements.txt
 python -m src.sanctions ofac --download
 python -m src.desktop
 ```
 
-**Windows PowerShell** users can replace the two environment commands with `py -3.14 -m venv .venv` and `.\.venv\Scripts\Activate.ps1`. Then continue from the `pip install` step.
+For desktop-only use, repeat the import command to refresh OFAC. Replace `ofac` with `eu` or `uk` to add another list. If the local API already manages these lists in the same project directory, skip the import.
 
 **Try a check without an API key.** In **AML Check → Wallet Check**, select **Ethereum**, paste the example address below and click **Check**.
 
@@ -37,8 +48,6 @@ python -m src.desktop
 ```
 
 If the address appears in your OFAC snapshot, the result is **Direct sanctions · 100**. A direct sanctions match skips the transfer lookup.
-
-The desktop app downloads [signed wallet labels](https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases) on first launch. Allow several gigabytes of free space for the archive and database. Sanctions lists are separate. Repeat the import command to refresh OFAC, or replace `ofac` with `eu` or `uk` to add another list.
 
 ## Networks
 
@@ -66,20 +75,36 @@ A positive score can coexist with partial history. Review the limitations in the
 
 ## Local API
 
-Open a second terminal in the project directory, activate the same virtual environment, then start the API.
+After [creating the virtual environment](#quick-start), install the API dependencies and start the server. No desktop installation or manual sanctions import is required.
 
 ```bash
 python -m pip install -r src/api/requirements.txt
 python -m src.api
 ```
 
-The API listens on `127.0.0.1:8000` without authentication and shares the desktop app's settings and history. Keep it on localhost. Open the [interactive API docs](http://127.0.0.1:8000/docs) or run a check with curl.
+For later launches, activate the environment and run `python -m src.api`. The API shares settings and check history with the desktop app in the same project directory. It listens on `127.0.0.1:8000` without authentication. Keep it on localhost.
+
+The server downloads missing OFAC, EU and UK lists at startup and refreshes each list every six hours while running. If an update fails, it keeps the last saved list and retries in five minutes.
+
+**Check readiness** from a second terminal on the same machine.
+
+```bash
+curl -i http://127.0.0.1:8000/health
+```
+
+During initial setup, `/health` and wallet checks return `503` until wallet labels and at least one sanctions list are available. When `/health` returns `200`, check `sanctions` for each list's record count and any update errors.
+
+If the label download fails, check `labels.error`, resolve the issue and run `curl -X POST http://127.0.0.1:8000/api/v1/labels/retry`.
+
+**Run a wallet check** in [Swagger UI](http://127.0.0.1:8000/docs) or with curl. For client integration, use the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/wallet/check \
   -H 'Content-Type: application/json' \
   -d '{"network":"Ethereum","address":"0x0330070fd38ec3bb94f58fa55d40368271e9e54a"}'
 ```
+
+If OFAC lists the example address, expect `risk_score: 100` and `OFAC` in `direct_sources`. This direct match skips the transfer lookup. Other Ethereum checks may require an Etherscan key for transfer history.
 
 Read `direct_risk_score` and `first_hop_risk_score` alongside the final `risk_score`. Check `direct_sources`, `limitations` and `labels_error` for context.
 
