@@ -1,6 +1,5 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Optional
 
 from ...blockchain.addresses import normalize_address
 from ..common import (
@@ -10,7 +9,6 @@ from ..common import (
     stats_for_records,
     strip_ns,
 )
-
 
 EU_SANCTIONS_URL = "https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw"
 ENTITY_TAGS = {"sanctionEntity", "SanctionEntity", "entity", "Entity"}
@@ -34,10 +32,10 @@ def parse_eu_crypto_addresses(
     }
 
     in_entity = False
-    entity_tag: Optional[str] = None
-    eu_ref: Optional[str] = None
-    logical_id: Optional[str] = None
-    subject_type: Optional[str] = None
+    entity_tag: str | None = None
+    eu_ref: str | None = None
+    logical_id: str | None = None
+    subject_type: str | None = None
     names: set[str] = set()
     text_chunks: list[str] = []
 
@@ -48,11 +46,6 @@ def parse_eu_crypto_addresses(
         subject_type = None
         names = set()
         text_chunks = []
-
-    def add_text(value: str) -> None:
-        clean = norm_ws(value)
-        if clean:
-            text_chunks.append(clean)
 
     context = ET.iterparse(xml_path, events=("start", "end"))
     for event, elem in context:
@@ -72,9 +65,11 @@ def parse_eu_crypto_addresses(
                     lower_key = key.lower()
                     if eu_ref is None and lower_key in ("eureferencenumber", "eu_reference_number", "eureference"):
                         eu_ref = clean or eu_ref
-                    if logical_id is None and lower_key in ("logicalid", "logical_id", "entityid", "id"):
-                        if clean and len(clean) <= 64:
-                            logical_id = clean
+                    if (
+                        logical_id is None and lower_key in ("logicalid", "logical_id", "entityid", "id")
+                        and clean and len(clean) <= 64
+                    ):
+                        logical_id = clean
 
         elif event == "end":
             if in_entity:
@@ -88,7 +83,7 @@ def parse_eu_crypto_addresses(
                         subject_type = text
                     if tag in NAME_TAGS:
                         names.add(text)
-                    add_text(text)
+                    text_chunks.append(text)
 
             if in_entity and tag == entity_tag:
                 stats["entities_seen"] += 1
@@ -133,8 +128,6 @@ def parse_eu_crypto_addresses(
                 in_entity = False
                 entity_tag = None
                 reset_entity()
-                elem.clear()
-            else:
-                elem.clear()
+            elem.clear()
 
     return records, stats_for_records(records, stats)

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from ..blockchain.addresses import normalize_address
 from ..blockchain.evm import EVM_NETWORKS
+from . import SanctionsUnavailableError
 from .common import SanctionAddress
-
 
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "sanctions.db"
 
@@ -27,7 +27,7 @@ def load_sanctions(
     chain: str, database_path: Path = DATABASE_PATH,
 ) -> dict[str, set[str]]:
     if not database_path.exists():
-        raise RuntimeError("Load a sanctions list before checking a wallet.")
+        raise SanctionsUnavailableError("Load a sanctions list with python -m src.sanctions ofac --download.")
 
     network = EVM_NETWORKS.get(chain)
     chains = sorted({chain, "evm", network.label_chain}) if network else [chain]
@@ -43,9 +43,11 @@ def load_sanctions(
             for address, source in rows:
                 sanctions.setdefault(normalize_address(address, chain), set()).add(source)
     except (OSError, sqlite3.Error) as error:
-        raise RuntimeError("Cannot read the sanctions database. Check file access and retry.") from error
+        raise SanctionsUnavailableError(
+            "Cannot read the sanctions database. Check file access and retry."
+        ) from error
     if not sanctions:
-        raise RuntimeError("Load sanctions lists for this network before checking a wallet.")
+        raise SanctionsUnavailableError("Load sanctions lists for this network before checking a wallet.")
     return sanctions
 
 

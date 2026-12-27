@@ -2,97 +2,46 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Optional
 
+from ...blockchain.addresses import (
+    RE_BTC_BASE58,
+    RE_BTC_BECH32,
+    RE_EVM,
+    RE_TRON,
+    normalize_address,
+)
 from ..common import SanctionAddress, stats_for_records, strip_ns
-
 
 OFAC_SDN_ADVANCED_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML"
 MARKER_PREFIXES = ("Digital Currency Address", "Virtual Currency Address")
 SYMBOL_RE = re.compile(r"(?:Digital|Virtual)\s+Currency\s+Address\s*-\s*([A-Z0-9]+)\b")
 
-EVM_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
-BTC_BECH32_RE = re.compile(r"^(bc1|tb1|bcrt1)[0-9a-z]{20,}$", re.IGNORECASE)
-BTC_BASE58_RE = re.compile(r"^[13][1-9A-HJ-NP-Za-km-z]{25,34}$")
-TRON_RE = re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
 XRP_CLASSIC_RE = re.compile(r"^r[1-9A-HJ-NP-Za-km-z]{24,34}$")
 XRP_XADDR_RE = re.compile(r"^X[1-9A-HJ-NP-Za-km-z]{40,}$")
 
 
-def extract_symbol(feature_type_name: str) -> Optional[str]:
+def extract_symbol(feature_type_name: str) -> str | None:
     match = SYMBOL_RE.search(feature_type_name or "")
     return match.group(1) if match else None
 
 
-def is_evm_addr(value: str) -> bool:
-    return len(value) == 42 and value.startswith(("0x", "0X")) and bool(EVM_RE.match(value))
-
-
-def is_tron_addr(value: str) -> bool:
-    return len(value) == 34 and value.startswith("T") and bool(TRON_RE.match(value))
-
-
-def is_btc_addr(value: str) -> bool:
-    if not value:
-        return False
-    lower = value.lower()
-    if lower.startswith(("bc1", "tb1", "bcrt1")):
-        return len(value) >= 22 and bool(BTC_BECH32_RE.match(value))
-    if value[0] in ("1", "3"):
-        return 25 <= len(value) <= 34 and bool(BTC_BASE58_RE.match(value))
-    return False
-
-
-def is_xrp_addr(value: str) -> bool:
-    if not value:
-        return False
-    if value.startswith("r"):
-        return 25 <= len(value) <= 35 and bool(XRP_CLASSIC_RE.match(value))
-    if value.startswith("X"):
-        return len(value) >= 41 and bool(XRP_XADDR_RE.match(value))
-    return False
-
-
-def normalize_address(address: str) -> str:
-    clean = (address or "").strip()
-    if is_evm_addr(clean):
-        return clean.lower()
-    return clean
-
-
-def infer_chain(address: str, symbol: Optional[str], evm_mode: str) -> str:
-    symbol = (symbol or "").upper().strip()
-
-    if is_evm_addr(address):
+def infer_chain(address: str, symbol: str | None, evm_mode: str) -> str:
+    if RE_EVM.fullmatch(address):
         return "evm" if evm_mode == "evm" else "eth"
-    if is_tron_addr(address):
+    if RE_TRON.fullmatch(address):
         return "tron"
-    if is_xrp_addr(address):
+    if XRP_CLASSIC_RE.fullmatch(address) or XRP_XADDR_RE.fullmatch(address):
         return "xrp"
-    if is_btc_addr(address):
+    if RE_BTC_BASE58.fullmatch(address) or RE_BTC_BECH32.fullmatch(address):
         return "btc"
 
+    symbol = (symbol or "").upper().strip()
     if symbol in ("XBT", "BTC"):
         return "btc"
     if symbol == "TRX":
         return "tron"
-    if symbol == "XRP":
-        return "xrp"
-    if symbol == "XMR":
-        return "xmr"
-    if symbol == "LTC":
-        return "ltc"
-    if symbol == "ZEC":
-        return "zec"
-    if symbol == "DASH":
-        return "dash"
-    if symbol == "BCH":
-        return "bch"
-    if symbol == "BSV":
-        return "bsv"
-    if symbol == "BTG":
-        return "btg"
-
+    if symbol in {"XRP", "XMR", "LTC", "ZEC", "DASH", "BCH", "BSV", "BTG"}:
+        return symbol.lower()
     return "unknown"
 
 
@@ -103,7 +52,7 @@ def parse_ofac_crypto_addresses(
     keep_unknown: bool = True,
 ) -> tuple[list[SanctionAddress], dict]:
     feature_type_by_id: dict[str, str] = {}
-    pending_features: dict[str, list[tuple[Optional[str], Optional[str], list[str]]]] = defaultdict(list)
+    pending_features: dict[str, list[tuple[str | None, str | None, list[str]]]] = defaultdict(list)
     seen: set[tuple[str, str]] = set()
     records: list[SanctionAddress] = []
     stats = {
@@ -115,8 +64,8 @@ def parse_ofac_crypto_addresses(
     }
 
     def process_feature(
-        feature_id: Optional[str],
-        feature_type_id: Optional[str],
+        feature_id: str | None,
+        feature_type_id: str | None,
         raw_addresses: list[str],
         feature_type_name: str,
     ) -> None:
@@ -128,11 +77,12 @@ def parse_ofac_crypto_addresses(
         symbol = extract_symbol(feature_type_name)
 
         for raw_address in raw_addresses:
-            address = normalize_address(raw_address)
+            address = raw_address.strip()
             if not address:
                 continue
 
             chain = infer_chain(address, symbol, evm_mode)
+            address = normalize_address(address, chain)
             if chain == "unknown":
                 stats["unknown_seen"] += 1
                 if not keep_unknown:
@@ -160,10 +110,10 @@ def parse_ofac_crypto_addresses(
 
     context = ET.iterparse(xml_path, events=("start", "end"))
     in_feature_type = False
-    feature_type_id: Optional[str] = None
+    feature_type_id: str | None = None
     in_feature = False
-    feature_id: Optional[str] = None
-    current_feature_type_id: Optional[str] = None
+    feature_id: str | None = None
+    current_feature_type_id: str | None = None
     raw_addresses: list[str] = []
 
     for event, elem in context:
@@ -179,7 +129,7 @@ def parse_ofac_crypto_addresses(
             if feature_type_id and name:
                 feature_type_by_id[feature_type_id] = name
                 for pending in pending_features.pop(feature_type_id, []):
-                    process_feature(pending[0], pending[1], pending[2], name)
+                    process_feature(*pending, name)
             in_feature_type = False
             feature_type_id = None
             elem.clear()

@@ -2,10 +2,8 @@ import hashlib
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Optional
 
 from ..blockchain.addresses import RE_BTC_BASE58, RE_BTC_BECH32, RE_EVM, RE_TRON
-
 
 BTC_B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 XRP_B58_ALPHABET = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"
@@ -48,7 +46,7 @@ def has_digit(value: str) -> bool:
     return any(ch.isdigit() for ch in value or "")
 
 
-def b58decode(value: str, alphabet: str) -> Optional[bytes]:
+def b58decode(value: str, alphabet: str) -> bytes | None:
     value = (value or "").strip()
     if not value:
         return None
@@ -80,70 +78,41 @@ def b58check_valid(value: str, alphabet: str) -> bool:
     return checksum == expected
 
 
+ADDRESS_PATTERNS = (
+    ("evm", RE_EVM, None),
+    ("tron", RE_TRON, BTC_B58_ALPHABET),
+    ("xrp", RE_XRP_XADDR, None),
+    ("xrp", RE_XRP_CLASSIC, XRP_B58_ALPHABET),
+    ("btc", RE_BTC_BECH32, None),
+    ("btc", RE_BTC_BASE58, BTC_B58_ALPHABET),
+    ("ltc", RE_LTC_BECH32, None),
+    ("ltc", RE_LTC_BASE58, BTC_B58_ALPHABET),
+    ("zec", RE_ZEC_ZS, None),
+    ("zec", RE_ZEC_TADDR, BTC_B58_ALPHABET),
+    ("xmr", RE_XMR, None),
+    ("bch", RE_BCH_CASH, None),
+    ("dash", RE_DASH, BTC_B58_ALPHABET),
+    ("doge", RE_DOGE, BTC_B58_ALPHABET),
+)
+
+
 def find_addresses_in_text(text: str, strict: bool) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
     if not text:
-        return out
+        return []
 
-    for match in RE_EVM.finditer(text):
-        out.append(("evm", match.group(0)))
-
-    for match in RE_TRON.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("tron", address))
-
-    for match in RE_XRP_XADDR.finditer(text):
-        address = match.group(0)
-        if has_digit(address):
-            out.append(("xrp", address))
-
-    for match in RE_XRP_CLASSIC.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, XRP_B58_ALPHABET)):
-            out.append(("xrp", address))
-
-    for match in RE_BTC_BECH32.finditer(text):
-        out.append(("btc", match.group(0)))
-    for match in RE_BTC_BASE58.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("btc", address))
-
-    for match in RE_LTC_BECH32.finditer(text):
-        out.append(("ltc", match.group(0)))
-    for match in RE_LTC_BASE58.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("ltc", address))
-
-    for match in RE_ZEC_ZS.finditer(text):
-        out.append(("zec", match.group(0)))
-    for match in RE_ZEC_TADDR.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("zec", address))
-
-    for match in RE_XMR.finditer(text):
-        out.append(("xmr", match.group(0)))
-
-    for match in RE_BCH_CASH.finditer(text):
-        out.append(("bch", match.group(0)))
-
-    for match in RE_DASH.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("dash", address))
-
-    for match in RE_DOGE.finditer(text):
-        address = match.group(0)
-        if has_digit(address) and (not strict or b58check_valid(address, BTC_B58_ALPHABET)):
-            out.append(("doge", address))
-
-    return out
+    addresses = []
+    for chain, pattern, alphabet in ADDRESS_PATTERNS:
+        for match in pattern.finditer(text):
+            address = match.group()
+            if (alphabet or chain == "xrp") and not has_digit(address):
+                continue
+            if strict and alphabet and not b58check_valid(address, alphabet):
+                continue
+            addresses.append((chain, address))
+    return addresses
 
 
-def stats_for_records(records: list[SanctionAddress], extra: Optional[dict] = None) -> dict:
+def stats_for_records(records: list[SanctionAddress], extra: dict | None = None) -> dict:
     stats = dict(extra or {})
     stats["written"] = len(records)
     stats["chain_counts"] = dict(Counter(record.chain for record in records))

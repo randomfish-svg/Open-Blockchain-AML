@@ -1,6 +1,5 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Optional
 
 from ...blockchain.addresses import normalize_address
 from ..common import (
@@ -10,7 +9,6 @@ from ..common import (
     stats_for_records,
     strip_ns,
 )
-
 
 UK_SANCTIONS_URL = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml"
 
@@ -30,8 +28,8 @@ def parse_uk_crypto_addresses(
     }
 
     stack: list[str] = []
-    current_uid: Optional[str] = None
-    uid_parent_depth: Optional[int] = None
+    current_uid: str | None = None
+    uid_parent_depth: int | None = None
 
     def add_match(chain: str, address: str, source_ref: str, context_tag: str) -> None:
         normalized = normalize_address(address, chain)
