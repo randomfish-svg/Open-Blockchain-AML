@@ -10,17 +10,44 @@ from tempfile import TemporaryDirectory
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from src.database.label_snapshot import CHUNK_SIZE, check_snapshot, zstd
+from src.database.label_snapshot import ARCHIVE_NAME, CHUNK_SIZE, check_snapshot, zstd
 from src.database.labels import DATABASE_PATH, SCHEMA_VERSION
 
 SIGNING_KEY = Path.home() / ".config" / "open-blockchain-aml" / "labels-signing.key"
 RELEASES = DATABASE_PATH.parents[1] / "releases"
+PART_SIZE = 1024 * CHUNK_SIZE
 
 
 def describe_file(path: Path) -> dict:
     with path.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     return {"size": path.stat().st_size, "sha256": digest}
+
+
+def package_archive(snapshot: Path, package: Path) -> dict:
+    archive = snapshot.with_name(ARCHIVE_NAME)
+    with snapshot.open("rb") as data, zstd.open(archive, "wb", level=3) as output:
+        shutil.copyfileobj(data, output, CHUNK_SIZE)
+    info = describe_file(archive)
+    if info["size"] <= PART_SIZE:
+        archive.rename(package / ARCHIVE_NAME)
+        return info
+
+    parts = []
+    with archive.open("rb") as data:
+        for offset in range(0, info["size"], PART_SIZE):
+            part = package / f"{ARCHIVE_NAME}.{len(parts) + 1:03d}"
+            size = min(PART_SIZE, info["size"] - offset)
+            digest = hashlib.sha256()
+            with part.open("xb") as output:
+                while output.tell() < size:
+                    chunk = data.read(min(CHUNK_SIZE, size - output.tell()))
+                    if not chunk:
+                        raise EOFError("The compressed archive was truncated during packaging.")
+                    output.write(chunk)
+                    digest.update(chunk)
+            parts.append({"size": size, "sha256": digest.hexdigest()})
+    return {**info, "parts": parts}
 
 
 def build_release(source: Path, destination: Path, version: date, key: Ed25519PrivateKey) -> Path:
@@ -45,15 +72,12 @@ def build_release(source: Path, destination: Path, version: date, key: Ed25519Pr
             raise ValueError("Cannot publish an empty labels database.")
         package = Path(folder) / tag
         package.mkdir()
-        archive = package / "labels.db.zst"
-        with snapshot.open("rb") as data, zstd.open(archive, "wb", level=3) as output:
-            shutil.copyfileobj(data, output, CHUNK_SIZE)
         manifest = {
             "version": version.isoformat(),
             "schema_version": SCHEMA_VERSION,
             "counts": counts,
             "database": describe_file(snapshot),
-            "archive": describe_file(archive),
+            "archive": package_archive(snapshot, package),
         }
         payload = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
         (package / "manifest.json").write_bytes(payload)

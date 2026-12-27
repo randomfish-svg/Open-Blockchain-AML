@@ -3,8 +3,8 @@ from contextlib import closing
 from pathlib import Path
 
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "labels.db"
-SCHEMA_VERSION = 4
-SUPPORTED_SCHEMAS = (3, SCHEMA_VERSION)
+SCHEMA_VERSION = 5
+SUPPORTED_SCHEMAS = (3, 4, SCHEMA_VERSION)
 BATCH_SIZE = 900
 V3_CATEGORY_RISK = "CASE WHEN c.name = 'darknet_market' THEN 100 END"
 
@@ -21,7 +21,7 @@ def load_labels(
     try:
         uri = DATABASE_PATH.as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as database:
-            # Signed v3 releases must stay byte-for-byte unchanged for future updates.
+            # Signed releases must stay byte-for-byte unchanged for future updates.
             version = database.execute("PRAGMA user_version").fetchone()[0]
             if version not in SUPPORTED_SCHEMAS:
                 raise LabelsUnavailableError("Unsupported labels.db version. Update the app and wallet labels.")

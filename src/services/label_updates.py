@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 from collections.abc import Callable
@@ -15,7 +16,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from ..database import labels
 from ..database.label_snapshot import (
+    ARCHIVE_NAME,
     CHUNK_SIZE,
+    archive_files,
     check_snapshot,
     read_version,
     unpack_snapshot,
@@ -30,11 +33,15 @@ PUBLIC_KEY = Ed25519PublicKey.from_public_bytes(bytes.fromhex(
 
 def load_manifest(url: str, cancelled: Callable[[], bool]) -> dict:
     with urlopen(f"{url}/manifest.json", timeout=15) as response:
-        payload = response.read(16384)
+        payload = response.read(256 * 1024)
     if cancelled():
         raise InterruptedError
     with urlopen(f"{url}/manifest.sig", timeout=15) as response:
         signature = response.read(65)
+    return verify_manifest(payload, signature)
+
+
+def verify_manifest(payload: bytes, signature: bytes) -> dict:
     try:
         PUBLIC_KEY.verify(signature, payload)
     except InvalidSignature as error:
@@ -46,9 +53,17 @@ def load_manifest(url: str, cancelled: Callable[[], bool]) -> dict:
             raise RuntimeError("Update the app to use this wallet label release.")
         if date.fromisoformat(manifest["version"]).isoformat() != manifest["version"]:
             raise ValueError
-        for item in (manifest["archive"], manifest["database"]):
-            if type(item["size"]) is not int or item["size"] <= 0 or len(item["sha256"]) != 64:
+        archive = manifest["archive"]
+        parts = archive.get("parts", [])
+        if "parts" in archive and (not isinstance(parts, list) or not 2 <= len(parts) <= 998):
+            raise ValueError
+        for item in (archive, manifest["database"], *parts):
+            if type(item["size"]) is not int or item["size"] <= 0:
                 raise ValueError
+            if not re.fullmatch("[0-9a-f]{64}", item["sha256"]):
+                raise ValueError
+        if parts and sum(part["size"] for part in parts) != archive["size"]:
+            raise ValueError
         counts = manifest["counts"]
         if not isinstance(counts, dict):
             raise TypeError
@@ -56,7 +71,7 @@ def load_manifest(url: str, cancelled: Callable[[], bool]) -> dict:
             type(count) is not int or count <= 0 for count in counts.values()
         ):
             raise ValueError
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise RuntimeError("Invalid wallet label release details.") from error
     return manifest
 
@@ -66,15 +81,24 @@ def download_archive(
 ) -> None:
     checksum = hashlib.sha256()
     size = info["size"]
-    with urlopen(url, timeout=20) as response, path.open("xb") as output:
-        while chunk := response.read(CHUNK_SIZE):
+    with path.open("xb") as output:
+        for name, part in archive_files(info).items():
             if cancelled():
                 raise InterruptedError
-            if output.tell() + len(chunk) > size:
-                raise RuntimeError("Wallet label download exceeds its declared size.")
-            checksum.update(chunk)
-            output.write(chunk)
-            progress(f"Downloading wallet labels… {output.tell() * 100 // size}%")
+            start = output.tell()
+            digest = hashlib.sha256()
+            with urlopen(f"{url}/{name}", timeout=20) as response:
+                while chunk := response.read(CHUNK_SIZE):
+                    if cancelled():
+                        raise InterruptedError
+                    if output.tell() - start + len(chunk) > part["size"]:
+                        raise RuntimeError("Wallet label download exceeds its declared size.")
+                    digest.update(chunk)
+                    checksum.update(chunk)
+                    output.write(chunk)
+                    progress(f"Downloading wallet labels… {output.tell() * 100 // size}%")
+            if output.tell() - start != part["size"] or digest.hexdigest() != part["sha256"]:
+                raise RuntimeError(f"Wallet label file {name} is incomplete or damaged.")
         if output.tell() != size or checksum.hexdigest() != info["sha256"]:
             raise RuntimeError("Wallet label download is incomplete or damaged.")
 
@@ -112,10 +136,10 @@ def update_labels(
             raise RuntimeError(f"Free up {required / 1e9:.2f} GB for wallet labels and retry.")
 
         with TemporaryDirectory(prefix=".labels-", dir=path.parent) as folder:
-            archive = Path(folder) / "labels.db.zst"
+            archive = Path(folder) / ARCHIVE_NAME
             snapshot = Path(folder) / "labels.db"
             tag = date.fromisoformat(version).strftime("v%Y.%m.%d")
-            url = f"{RELEASES}/download/{tag}/labels.db.zst"
+            url = f"{RELEASES}/download/{tag}"
             download_archive(url, archive, manifest["archive"], progress, cancelled)
             progress("Unpacking wallet labels…")
             unpack_snapshot(archive, snapshot, database["size"], database["sha256"], cancelled)

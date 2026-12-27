@@ -18,6 +18,7 @@ from src.database.label_snapshot import check_snapshot, read_version
 from src.database.migrate_labels import migrate_labels
 from src.services import label_updates
 from src.services.labels import find_labels
+from tests.label_fixtures import create_legacy_labels
 
 
 class LabelUpdateTests(unittest.TestCase):
@@ -26,21 +27,7 @@ class LabelUpdateTests(unittest.TestCase):
         self.source = self.root / "source.db"
         self.path = self.root / "install" / "labels.db"
         with closing(sqlite3.connect(self.source)) as db:
-            db.executescript("""
-                PRAGMA user_version = 1;
-                CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT UNIQUE);
-                CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, category_id INTEGER);
-                CREATE TABLE addresses (
-                    address TEXT, chain TEXT, entity_id INTEGER, role TEXT,
-                    is_active INTEGER, is_evm_shared INTEGER
-                );
-                CREATE TABLE sources (id INTEGER PRIMARY KEY);
-                INSERT INTO metadata VALUES ('schema_version', '1');
-                INSERT INTO categories VALUES (1, 'exchange');
-                INSERT INTO entities VALUES (5, 'example', 1);
-                INSERT INTO addresses VALUES ('wallet', 'eth', 5, 'deposit', 1, 1);
-            """)
+            create_legacy_labels(db)
         migrate_labels(self.source)
         self.key = Ed25519PrivateKey.generate()
         self.enterContext(patch.object(labels, "DATABASE_PATH", self.path))
@@ -79,25 +66,68 @@ class LabelUpdateTests(unittest.TestCase):
             label_updates.update_labels(self.fail)
         self.assertEqual(self.requests, [])
 
-    def test_signed_v3_category_risk_survives_upgrade_to_v4(self):
-        with closing(sqlite3.connect(self.source)) as db, db:
-            db.execute("""
-                UPDATE entities SET category_id = (SELECT id FROM categories WHERE name = 'darknet_market')
-            """)
-            db.execute("ALTER TABLE categories DROP COLUMN default_risk_score")
-            db.execute("PRAGMA user_version = 3")
-            db.execute("UPDATE metadata SET value = '3' WHERE key = 'schema_version'")
-        with patch("scripts.build_labels.SCHEMA_VERSION", 3), patch(
-            "scripts.build_labels.check_snapshot", partial(check_snapshot, schema=3)
-        ):
+    def test_multi_part_update_verifies_each_part_and_keeps_the_installed_version_on_failure(self):
+        label_updates.update_labels(self.assertTrue)
+        with patch("scripts.build_labels.PART_SIZE", 200):
             self.publish(2)
+        parts = sorted(self.latest.glob("labels.db.zst.*"))
+        self.assertGreater(len(parts), 1)
+        self.assertFalse((self.latest / "labels.db.zst").exists())
+        original = parts[1].read_bytes()
+        parts[1].write_bytes(bytes(len(original)))
+        with self.assertRaisesRegex(RuntimeError, "002 is incomplete or damaged"):
+            label_updates.update_labels(self.assertTrue)
+        self.assertEqual(read_version(self.path), "2026-01-01")
+        parts[1].write_bytes(original)
         label_updates.update_labels(self.assertTrue)
-        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].category_risk_score, 100)
+        self.assertEqual(read_version(self.path), "2026-01-02")
+        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].entity, "example")
+
+    def test_invalid_archive_parts_are_rejected_before_download(self):
+        manifest = json.loads((self.latest / "manifest.json").read_bytes())
+        part = manifest["archive"].copy()
+        for parts in ([], [part], [part, part], [None, None]):
+            with self.subTest(parts=parts):
+                manifest["archive"]["parts"] = parts
+                self.sign(manifest)
+                self.requests.clear()
+                with self.assertRaisesRegex(RuntimeError, "Invalid wallet label"):
+                    label_updates.update_labels(self.assertTrue)
+                self.assertEqual(len(self.requests), 2)
+
+    def test_updates_from_signed_v3_through_v4_to_v5(self):
+        self.source = self.root / "legacy.db"
+        with closing(sqlite3.connect(self.source)) as db, db:
+            create_legacy_labels(db)
+            db.executescript("""
+                CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT, default_risk_score INTEGER);
+                CREATE TABLE entity_tags (entity_id INTEGER, tag_id INTEGER, source_id INTEGER);
+                UPDATE categories SET name = 'darknet_market';
+            """)
+        for version in (3, 4):
+            with closing(sqlite3.connect(self.source)) as db, db:
+                if version == 4:
+                    db.execute("ALTER TABLE categories ADD COLUMN default_risk_score INTEGER")
+                    db.execute("UPDATE categories SET default_risk_score = 80")
+                db.execute(f"PRAGMA user_version = {version}")
+                db.execute("UPDATE metadata SET value = ? WHERE key = 'schema_version'", (str(version),))
+            with patch("scripts.build_labels.SCHEMA_VERSION", version), patch(
+                "scripts.build_labels.check_snapshot", partial(check_snapshot, schema=version)
+            ):
+                self.publish(version)
+            label_updates.update_labels(self.assertTrue)
+            label = find_labels("evm", {"wallet"})["wallet"]
+            self.assertEqual(label.category_risk_score, 100 if version == 3 else 80)
+            before = self.path.read_bytes()
+            with self.assertRaisesRegex(RuntimeError, "signed releases"):
+                migrate_labels(self.path)
+            self.assertEqual(self.path.read_bytes(), before)
+
         migrate_labels(self.source)
-        self.publish(3)
+        self.publish(5)
         label_updates.update_labels(self.assertTrue)
-        self.assertEqual(read_version(self.path), "2026-01-03")
-        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].category_risk_score, 100)
+        self.assertEqual(read_version(self.path), "2026-01-05")
+        self.assertEqual(find_labels("evm", {"wallet"})["wallet"].category_risk_score, 80)
 
     def test_local_edits_survive_an_update(self):
         label_updates.update_labels(self.assertTrue)

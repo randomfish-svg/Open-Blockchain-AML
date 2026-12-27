@@ -3,35 +3,74 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from src.database.migrate_labels import create_tag_tables, migrate_labels
+from src.services.labels import find_labels
+from tests.label_fixtures import create_legacy_labels
 
 
 class LabelSchemaTests(unittest.TestCase):
     def setUp(self):
         self.path = Path(self.enterContext(TemporaryDirectory())) / "labels.db"
         self.db = self.enterContext(closing(sqlite3.connect(self.path)))
+        create_legacy_labels(self.db)
+
+    def test_compaction_preserves_address_fields_and_shares_only_identical_details(self):
         self.db.executescript("""
-            PRAGMA foreign_keys = ON;
-            PRAGMA user_version = 1;
-            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT UNIQUE);
-            CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, category_id INTEGER);
-            CREATE TABLE addresses (
-                address TEXT, chain TEXT, entity_id INTEGER, role TEXT,
-                is_active INTEGER, is_evm_shared INTEGER
-            );
-            CREATE TABLE sources (id INTEGER PRIMARY KEY);
-            INSERT INTO metadata VALUES ('schema_version', '1');
-            INSERT INTO categories VALUES (1, 'exchange');
-            INSERT INTO entities VALUES (5, 'example', 1);
-            INSERT INTO sources VALUES (9);
+            INSERT INTO addresses VALUES
+                (13, 'eth', 'second', 5, 'deposit', 1, 9, NULL, '', 1, NULL, NULL, '2026-01-01', '2026-01-02'),
+                (17, 'eth', 'empty', 5, 'deposit', 1, 9, '', '', 1, NULL, NULL, '2026-01-01', '2026-01-02'),
+                (21, 'btc', 'inactive', 5, 'hot', 0, 9, 'example', 'note', 0, 75, 'verified', 't1', 't2');
         """)
+        original = self.db.execute("SELECT * FROM addresses ORDER BY id").fetchall()
+        known = self.db.execute("SELECT * FROM known_addresses ORDER BY id").fetchall()
+        migrate_labels(self.path)
+        migrate_labels(self.path)
+        self.assertEqual(self.db.execute("SELECT * FROM addresses ORDER BY id").fetchall(), original)
+        self.assertEqual(self.db.execute("SELECT * FROM known_addresses ORDER BY id").fetchall(), known)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM address_details").fetchone(), (3,))
+        self.assertIsNone(self.db.execute("PRAGMA foreign_key_check").fetchone())
+        with patch("src.database.labels.DATABASE_PATH", self.path):
+            self.assertEqual(find_labels("polygon", {"second"})["second"].role, "deposit")
+            self.assertEqual(find_labels("btc", {"inactive"}), {})
+
+    def test_address_key_preserves_chain_and_entity_boundaries(self):
+        self.db.executescript("""
+            INSERT INTO entities VALUES (6, 'other', 1);
+            INSERT INTO addresses VALUES
+                (13, 'bsc', 'wallet', 6, 'hot', 0, 9, NULL, '', 1, NULL, NULL, 't1', 't2'),
+                (14, 'bsc', 'wallet', 5, 'hot', 0, 9, NULL, '', 1, NULL, NULL, 't1', 't2');
+        """)
+        migrate_labels(self.path)
+        with patch("src.database.labels.DATABASE_PATH", self.path):
+            self.assertEqual(find_labels("evm", {"wallet"})["wallet"].entity, "example")
+            self.assertEqual(find_labels("bsc", {"wallet"}), {})
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""
+                INSERT INTO address_entries (id, chain, address, entity_id, detail_id)
+                SELECT 15, chain, address, entity_id, detail_id FROM address_entries WHERE id = 13
+            """)
+
+    def test_compaction_rolls_back_if_an_address_has_no_source(self):
+        with self.db:
+            self.db.execute("UPDATE addresses SET source_id = 1234")
+        with self.assertRaises(sqlite3.IntegrityError):
+            migrate_labels(self.path)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (1,))
+        self.assertEqual(self.db.execute("SELECT source_id FROM addresses").fetchone(), (1234,))
+        self.assertIsNone(self.db.execute("SELECT 1 FROM sqlite_schema WHERE name='address_entries'").fetchone())
+
+    def test_compaction_rejects_unexpected_columns_instead_of_losing_data(self):
+        self.db.execute("ALTER TABLE addresses ADD COLUMN custom_label TEXT DEFAULT 'local'")
+        with self.assertRaisesRegex(RuntimeError, "Unexpected address columns"):
+            migrate_labels(self.path)
+        self.assertEqual(self.db.execute("SELECT custom_label FROM addresses").fetchone(), ("local",))
 
     def test_upgrade_preserves_entities_and_assigns_no_tags(self):
         migrate_labels(self.path)
         migrate_labels(self.path)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (4,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (5,))
         self.assertEqual(self.db.execute("SELECT * FROM entities").fetchall(), [(5, "example", 1)])
         scores = dict(self.db.execute("SELECT name, default_risk_score FROM tags"))
         self.assertEqual(scores, {

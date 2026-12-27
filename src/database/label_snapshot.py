@@ -14,8 +14,18 @@ else:
     from backports import zstd
 
 
-TABLES = {"metadata", "categories", "entities", "sources", "addresses", "tags", "entity_tags"}
+COMMON_TABLES = {"metadata", "categories", "entities", "sources", "tags", "entity_tags"}
 CHUNK_SIZE = 1024 * 1024
+ARCHIVE_NAME = "labels.db.zst"
+
+
+def archive_files(archive: dict) -> dict[str, dict]:
+    if "parts" not in archive:
+        return {ARCHIVE_NAME: archive}
+    return {
+        f"{ARCHIVE_NAME}.{index:03d}": part
+        for index, part in enumerate(archive["parts"], start=1)
+    }
 
 
 def read_version(path: Path) -> str | None:
@@ -32,7 +42,10 @@ def check_snapshot(
         db.set_progress_handler(cancelled, 100000)
         tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
         stored_schema = db.execute("PRAGMA user_version").fetchone()[0]
-        if schema not in SUPPORTED_SCHEMAS or tables != TABLES or stored_schema != schema:
+        if schema not in SUPPORTED_SCHEMAS or stored_schema != schema:
+            raise RuntimeError("Unexpected labels database schema.")
+        address_tables = {"address_entries", "address_details"} if schema >= 5 else {"addresses"}
+        if tables != COMMON_TABLES | address_tables:
             raise RuntimeError("Unexpected labels database schema.")
         check_label_tables(db, schema)
         metadata = dict(db.execute("SELECT key, value FROM metadata"))
@@ -42,8 +55,9 @@ def check_snapshot(
             raise RuntimeError("Labels database failed the SQLite integrity check.")
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise RuntimeError("Labels database has broken references.")
+        address_table = "address_entries" if schema >= 5 else "addresses"
         return {
-            "addresses": db.execute("SELECT count(*) FROM addresses").fetchone()[0],
+            "addresses": db.execute(f"SELECT count(*) FROM {address_table}").fetchone()[0],
             "entities": db.execute("SELECT count(*) FROM entities").fetchone()[0],
         }
 
