@@ -7,7 +7,6 @@ from ...core.first_hop import Transfer
 from ..addresses import RE_EVM
 from .indexers import Alchemy, IndexerError
 
-
 MAX_REQUESTS = 3
 REQUEST_INTERVAL = 0.4
 
@@ -24,7 +23,7 @@ def parse_transfer(row: dict, address: str, incoming: bool, native: str) -> Tran
 
     raw = row.get("rawContract")
     if not isinstance(raw, dict):
-        raise ValueError
+        raise TypeError("Expected raw transfer data.")
     value = str(raw.get("value", ""))
     if not re.fullmatch(r"0x[0-9a-fA-F]{1,64}", value):
         raise ValueError
@@ -75,7 +74,7 @@ def load_alchemy_history(client: Alchemy, address: str) -> Iterator[tuple[list[T
                 transfer = parse_transfer(
                     row, address, direction == "incoming", client.network.native_symbol,
                 )
-            except ValueError:
+            except (TypeError, ValueError):
                 invalid += 1
                 continue
             if transfer is None:

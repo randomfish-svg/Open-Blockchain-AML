@@ -4,10 +4,13 @@ from collections.abc import Iterator
 from ...core.bitcoin import BitcoinTransaction
 from ..addresses import bitcoin_address
 from .indexers import (
-    BLOCKCHAIN_INFO, BLOCKSTREAM, BLOCKSTREAM_PAGE_SIZE, IndexerError,
-    blockchain_page, blockstream_page,
+    BLOCKCHAIN_INFO,
+    BLOCKSTREAM,
+    BLOCKSTREAM_PAGE_SIZE,
+    IndexerError,
+    blockchain_page,
+    blockstream_page,
 )
-
 
 MAX_REQUESTS = 3
 TXID = re.compile(r"[0-9a-f]{64}")
@@ -17,7 +20,7 @@ def amounts_by_address(outputs: list[dict], address_key: str) -> dict[str | None
     amounts = {}
     for output in outputs:
         if not isinstance(output, dict):
-            raise ValueError
+            raise TypeError("Expected a Bitcoin transaction output.")
         value = output.get("value")
         if type(value) is not int or not 0 <= value <= 21_000_000 * 100_000_000:
             raise ValueError
@@ -34,7 +37,7 @@ def amounts_by_address(outputs: list[dict], address_key: str) -> dict[str | None
 
 def parse_transaction(row: dict, address: str, provider: str) -> BitcoinTransaction | None:
     if not isinstance(row, dict):
-        raise ValueError
+        raise TypeError("Expected a Bitcoin transaction.")
     txid = row["hash" if provider == BLOCKCHAIN_INFO else "txid"]
     if not isinstance(txid, str) or not TXID.fullmatch(txid):
         raise ValueError
