@@ -2,7 +2,6 @@ from ..blockchain.evm import NETWORKS
 from ..blockchain.evm.indexers import Alchemy, Etherscan
 from .settings import get_api_key
 
-
 CLIENTS = {"Etherscan": Etherscan, "Alchemy": Alchemy}
 
 

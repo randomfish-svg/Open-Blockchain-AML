@@ -1,6 +1,5 @@
 from .network import Network
 
-
 POLYGON = Network(
     name="Polygon",
     chain_id=137,

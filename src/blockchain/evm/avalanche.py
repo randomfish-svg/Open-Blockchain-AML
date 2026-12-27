@@ -1,6 +1,5 @@
 from .network import Network
 
-
 AVALANCHE = Network(
     name="Avalanche C-Chain",
     chain_id=43114,

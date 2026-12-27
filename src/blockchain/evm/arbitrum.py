@@ -1,6 +1,5 @@
 from .network import Network
 
-
 ARBITRUM = Network(
     name="Arbitrum One",
     chain_id=42161,

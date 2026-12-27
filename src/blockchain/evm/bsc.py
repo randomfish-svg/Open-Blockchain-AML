@@ -1,6 +1,5 @@
 from .network import Network
 
-
 BSC = Network(
     name="BNB Smart Chain",
     chain_id=56,

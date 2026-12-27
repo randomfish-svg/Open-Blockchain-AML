@@ -5,7 +5,6 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QScrollArea, QWidget
 from ...services.sanctions import SanctionsList, get_sanctions_summary
 from .. import ASSETS
 
-
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
     QLabel { color: #191c2d; font-weight: 500; }

@@ -1,13 +1,12 @@
 import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "settings.db"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -45,10 +44,8 @@ def settings_cipher(*, create: bool = False) -> AESGCM:
             temp.write(AESGCM.generate_key(bit_length=256))
             temp.flush()
             os.fsync(temp.fileno())
-            try:
+            with suppress(FileExistsError):
                 os.link(temp.name, KEY_PATH)
-            except FileExistsError:
-                pass
 
     if not KEY_PATH.is_file() or KEY_PATH.is_symlink():
         raise RuntimeError("Restore settings.key or remove the saved keys and re-enter them.")

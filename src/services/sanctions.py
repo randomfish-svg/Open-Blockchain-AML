@@ -4,7 +4,6 @@ from pathlib import Path
 
 from ..sanctions.storage import DATABASE_PATH, count_addresses_by_source
 
-
 LIST_NAMES = {
     "OFAC": "OFAC SDN",
     "EU": "European Union",

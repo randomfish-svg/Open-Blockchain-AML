@@ -4,7 +4,6 @@ from http.client import HTTPException, HTTPSConnection
 
 from ..addresses import bitcoin_address
 
-
 BLOCKCHAIN_INFO = "Blockchain.info"
 BLOCKSTREAM = "Blockstream Esplora"
 PAGE_SIZE = 500

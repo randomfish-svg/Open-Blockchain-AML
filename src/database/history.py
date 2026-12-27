@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "history.db"
 
 

@@ -1,6 +1,5 @@
 from .network import Network
 
-
 ETHEREUM = Network(
     name="Ethereum",
     chain_id=1,

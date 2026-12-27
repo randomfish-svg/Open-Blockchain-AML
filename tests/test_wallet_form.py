@@ -12,7 +12,6 @@ from src.core.wallet import normalize_wallet
 from src.desktop.pages.aml_check import AmlCheckPage
 from src.desktop.pages.graph_intelligence import GraphIntelligencePage
 
-
 WALLET = "0x" + "ab" * 20
 PEER = "0x" + "cd" * 20
 

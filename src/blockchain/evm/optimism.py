@@ -1,6 +1,5 @@
 from .network import Network
 
-
 OPTIMISM = Network(
     name="Optimism",
     chain_id=10,

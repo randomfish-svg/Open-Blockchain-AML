@@ -5,7 +5,6 @@ from ...core.first_hop import Transfer
 from ..addresses import RE_EVM
 from .indexers import Etherscan, IndexerError
 
-
 HISTORY = {
     "txlist": ("Native transfers", None),
     "tokentx": ("ERC-20 transfers", "logIndex"),

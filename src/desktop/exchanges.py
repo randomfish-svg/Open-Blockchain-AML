@@ -7,7 +7,6 @@ from PySide6.QtSvg import QSvgRenderer
 from . import ASSETS
 from .icons import SvgIconEngine
 
-
 NAMES = {
     "bingx": "BingX", "htx": "HTX", "kucoin": "KuCoin", "mexc": "MEXC", "okx": "OKX",
 }

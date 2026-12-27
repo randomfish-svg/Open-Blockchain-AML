@@ -7,7 +7,6 @@ from ...services.first_hop import FIRST_HOP_NETWORKS
 from .. import ASSETS
 from ..icons import SvgIconEngine
 
-
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
     #title { color: #191c2d; font-size: 30px; font-weight: 700; }

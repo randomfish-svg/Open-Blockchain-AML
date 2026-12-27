@@ -1,7 +1,6 @@
 from ..blockchain.evm import NETWORKS
 from ..database import settings
 
-
 PROVIDER_NETWORKS: dict[str, list[str]] = {}
 for network in NETWORKS:
     PROVIDER_NETWORKS.setdefault(network.provider, []).append(network.name)

@@ -23,7 +23,6 @@ from .pages.history import HistoryPage
 from .pages.sanctions import SanctionsPage
 from .pages.settings import SettingsPage
 
-
 TABS = (
     ("AML Check", "shield-check", AmlCheckPage),
     ("History", "history", HistoryPage),

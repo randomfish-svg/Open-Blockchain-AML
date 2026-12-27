@@ -2,7 +2,6 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-
 DATABASE_PATH = Path(__file__).resolve().parents[2] / "data" / "databases" / "tokens.db"
 
 

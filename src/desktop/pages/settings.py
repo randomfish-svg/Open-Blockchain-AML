@@ -19,7 +19,6 @@ from ...services.settings import (
     save_api_key,
 )
 
-
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
     QLabel { color: #191c2d; }

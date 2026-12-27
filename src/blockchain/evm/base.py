@@ -1,6 +1,5 @@
 from .network import Network
 
-
 BASE = Network(
     name="Base",
     chain_id=8453,
