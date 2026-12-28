@@ -16,12 +16,12 @@ from ...core.wallet import InvalidWalletError
 from ...services.first_hop import explore_wallet
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
-from .bitcoin_transactions import BitcoinTransactions
 from .fund_flows import AssetPicker, graph_flows, short_address
 from .graph_branch import GraphBranch
 from .graph_canvas import NodeKey
 from .hop_graph import HopGraph
 from .interactive_graph import InteractiveGraph
+from .utxo_transactions import UtxoTransactions
 from .wallet_form import STYLE, NetworkPicker
 
 GUIDE = "Double-click to expand · Drag to move or pan · Scroll to zoom · Click to copy"
@@ -231,7 +231,7 @@ class GraphIntelligencePage(QWidget):
 
     def open_transactions(self, parent: str, side: int, peer: str) -> None:
         report = self.picker.report if parent == self.canvas.address else self.reports[parent]
-        BitcoinTransactions(self, report, side, peer).open()
+        UtxoTransactions(self, report, side, peer).open()
 
     @Slot(object)
     def expand_wallet(self, key: NodeKey) -> None:

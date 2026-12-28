@@ -3,7 +3,14 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from ..blockchain.addresses import RE_BTC_BASE58, RE_BTC_BECH32, RE_EVM, RE_TRON
+from ..blockchain.addresses import (
+    RE_BTC_BASE58,
+    RE_BTC_BECH32,
+    RE_EVM,
+    RE_LTC_BASE58,
+    RE_LTC_BECH32,
+    RE_TRON,
+)
 
 BTC_B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 XRP_B58_ALPHABET = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"
@@ -12,8 +19,6 @@ XRP_B58_MAP = {ch: i for i, ch in enumerate(XRP_B58_ALPHABET)}
 
 RE_XRP_CLASSIC = re.compile(r"(?<![A-Za-z0-9])r[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{24,34}(?![A-Za-z0-9])")
 RE_XRP_XADDR = re.compile(r"(?<![A-Za-z0-9])X[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{40,}(?![A-Za-z0-9])")
-RE_LTC_BECH32 = re.compile(r"(?<![A-Za-z0-9])ltc1[0-9a-z]{20,}(?![A-Za-z0-9])", re.IGNORECASE)
-RE_LTC_BASE58 = re.compile(r"(?<![A-Za-z0-9])[LM][1-9A-HJ-NP-Za-km-z]{25,34}(?![A-Za-z0-9])")
 RE_ZEC_TADDR = re.compile(r"(?<![A-Za-z0-9])t[13][1-9A-HJ-NP-Za-km-z]{33}(?![A-Za-z0-9])")
 RE_ZEC_ZS = re.compile(r"(?<![A-Za-z0-9])zs1[0-9a-z]{20,}(?![A-Za-z0-9])", re.IGNORECASE)
 RE_XMR = re.compile(r"(?<![A-Za-z0-9])[48][0-9A-Za-z]{94}(?![A-Za-z0-9])")

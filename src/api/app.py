@@ -48,7 +48,9 @@ app = FastAPI(
         "Wallet labels and sanctions lists download automatically. Check /health for progress. "
         "OFAC, EU and UK lists refresh every six hours. Checks require wallet labels and at "
         "least one sanctions list. See limitations for missing lists and failed updates. "
-        "EVM transfer history uses the indexer keys in Settings."
+        "EVM transfer history uses the indexer keys in Settings. Bitcoin and Litecoin use "
+        "public indexers without API keys. Litecoin Space returns up to 75 confirmed "
+        "transactions per check. Private MWEB transfers are excluded."
     ),
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -93,7 +95,7 @@ class WalletResult(BaseModel):
         ge=0,
         description=(
             "Unique transactions analyzed in this check across both directions. "
-            "Counts confirmed Bitcoin transactions and EVM transactions with eligible transfers. "
+            "Counts confirmed Bitcoin and Litecoin transactions and EVM transactions with eligible transfers. "
             "Zero means no qualifying transactions were found. Null means history was skipped, "
             "unavailable or missing transaction IDs. See limitations for partial history."
         ),
@@ -138,7 +140,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
     A direct sanctions match skips history lookup. Direct and first-hop sanctions
     matches score 100. The highest sanctions, category or tag score across the
     wallet and its direct senders and recipients wins. Inherited scores and
-    possible Bitcoin links do not propagate. A positive score reflects known
+    possible multi-input links do not propagate. A positive score reflects known
     evidence even with partial data. Zero means no match. A null score means
     the check was incomplete or skipped. See limitations and labels_error.
     """

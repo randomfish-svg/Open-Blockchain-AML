@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.first_hop import WalletReport
-from .bitcoin_transactions import BitcoinTransactions
 from .fund_flows import TITLE, Share
 from .graph_canvas import GraphCanvas
+from .utxo_transactions import UtxoTransactions
 
 
 class HopGraph(QFrame):
@@ -38,7 +38,7 @@ class HopGraph(QFrame):
         self.details.clicked.connect(lambda: self.open_transactions())
         self.filter = QComboBox(self)
         self.filter.addItems(["All addresses", "With amounts", "Without amounts"])
-        self.filter.setAccessibleName("Bitcoin connection type")
+        self.filter.setAccessibleName("Connection type")
         self.filter.setFixedSize(180, 34)
         self.filter.hide()
         self.filter.currentIndexChanged.connect(self.filter_connections)
@@ -97,7 +97,7 @@ class HopGraph(QFrame):
         if not self.report.shared_transactions:
             prompt = QMessageBox(self)
             prompt.setAttribute(Qt.WA_DeleteOnClose)
-            prompt.setWindowTitle("Bitcoin transaction details")
+            prompt.setWindowTitle("Transaction details")
             prompt.setText("This saved check contains transaction counts only.")
             prompt.setInformativeText(
                 "Run a new check to load the latest transactions for this address. "
@@ -108,7 +108,7 @@ class HopGraph(QFrame):
             retry.clicked.connect(lambda: self.recheck_requested.emit(side, peer))
             prompt.open()
             return
-        BitcoinTransactions(self, self.report, side, peer).open()
+        UtxoTransactions(self, self.report, side, peer).open()
 
     def set_flows(
         self, address: str, symbol: str, incoming: list[Share], outgoing: list[Share],

@@ -1,11 +1,11 @@
 import json
 from dataclasses import asdict
 
-from ..core.bitcoin import BitcoinTransaction
 from ..core.first_hop import (
     AssetFlow,
     CategoryMatch,
     TagMatch,
+    UtxoTransaction,
     WalletLabel,
     WalletReport,
 )
@@ -61,7 +61,7 @@ def get_report(entry: CheckEntry) -> WalletReport:
             history_note=data.get("history_note", ""),
             transaction_count=data.get("transaction_count"),
             shared_transactions=[
-                BitcoinTransaction(txid, dict(inputs), dict(outputs))
+                UtxoTransaction(txid, dict(inputs), dict(outputs))
                 for txid, inputs, outputs in data.get("shared_transactions", [])
             ],
             participant_labels={

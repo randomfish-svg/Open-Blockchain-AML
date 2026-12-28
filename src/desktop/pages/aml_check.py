@@ -189,6 +189,7 @@ class AmlCheckPage(QScrollArea):
         self.graph.canvas.exchanges = {}
         self.message.hide()
         self.risk_card.hide()
+        self.risk_card.setToolTip("")
         self.flows.hide()
         self.graph.hide()
 
@@ -259,7 +260,12 @@ class AmlCheckPage(QScrollArea):
             self.message.show()
             return
 
-        scope, notes = describe_risk(result)
+        network = self.network_picker.currentText()
+        native = result.assets.get("")
+        compact = bool(native and native.utxo_network)
+        scope, notes = describe_risk(result, compact=compact)
+        details = [result.history_note, *result.limitations] if compact else []
+        self.risk_card.setToolTip("\n".join(filter(None, details)))
         if saved:
             timestamp = saved.checked_at.astimezone().strftime("%Y-%m-%d %H:%M:%S")
             notes.insert(0, f"Saved check · {timestamp} (local time)")
@@ -268,11 +274,10 @@ class AmlCheckPage(QScrollArea):
         self.show_wallet_label(result.wallet_label)
         self.graph.set_report(result)
         if result.assets:
-            self.flows.show_report(result, self.network_picker.currentText())
+            self.flows.show_report(result, network)
         if link:
             side, peer = link
-            btc = result.assets.get("")
-            if btc and peer in (btc.possible_senders, btc.possible_recipients)[side]:
+            if native and peer in (native.possible_senders, native.possible_recipients)[side]:
                 self.graph.open_transactions(side, peer)
             else:
                 notes.append("The new check did not find this link in the transactions it loaded.")

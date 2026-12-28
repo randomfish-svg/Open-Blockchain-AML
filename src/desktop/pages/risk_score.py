@@ -34,7 +34,7 @@ def describe_counterparties(report: WalletReport) -> list[str]:
     return notes
 
 
-def describe_risk(report: WalletReport) -> tuple[str, list[str]]:
+def describe_risk(report: WalletReport, *, compact: bool = False) -> tuple[str, list[str]]:
     notes = []
     scope = "Wallet + first hop" if report.history_checked else "Direct check"
     if report.labels_error:
@@ -43,7 +43,7 @@ def describe_risk(report: WalletReport) -> tuple[str, list[str]]:
         scope = "Direct sanctions"
         names = ", ".join(sorted(report.direct_sources))
         notes.append(f"Wallet listed by {names}. No history requested.")
-    elif report.history_note:
+    elif report.history_note and not compact:
         notes.append(f"{report.history_provider} · {report.history_note}")
     elif not report.limitations:
         if not report.history_checked:
@@ -54,7 +54,8 @@ def describe_risk(report: WalletReport) -> tuple[str, list[str]]:
 
     if report.wallet_label and report.category_risk_score:
         category = report.wallet_label.category.replace("_", " ").capitalize()
-        notes.append(f"Wallet category · {category} · Risk {report.category_risk_score}/100")
+        if not compact:
+            notes.append(f"Wallet category · {category} · Risk {report.category_risk_score}/100")
         if report.status == "category":
             scope = category
     if report.wallet_label and report.wallet_label.tags:
@@ -67,11 +68,13 @@ def describe_risk(report: WalletReport) -> tuple[str, list[str]]:
         scope = "First-hop sanctions"
         names = ", ".join(sorted(set().union(*report.matches.values())))
         notes.append(f"Sanctioned counterparties ({len(report.matches)}) · {names}")
-    if report.category_matches or report.tag_matches:
-        if report.status == "first_hop" and not report.matches:
-            scope = "First-hop risk"
+    elif report.status == "first_hop":
+        scope = "First-hop risk"
+    if compact and report.score is None and report.limitations:
+        notes.append("Incomplete check. Hover over the risk score for details.")
+    if not compact:
         notes.extend(describe_counterparties(report))
-    notes.extend(report.limitations)
+        notes.extend(report.limitations)
     return scope, notes
 
 

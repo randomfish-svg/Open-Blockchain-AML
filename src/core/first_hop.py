@@ -1,9 +1,7 @@
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from .bitcoin import BitcoinTransaction
+from ..blockchain.utxo import UTXO_NETWORKS, UtxoNetwork
 
 
 @dataclass(frozen=True)
@@ -52,6 +50,20 @@ class Transfer:
     txid: str | None = None
 
 
+@dataclass(frozen=True)
+class UtxoTransaction:
+    txid: str
+    inputs: dict[str | None, int]
+    outputs: dict[str | None, int]
+
+    @property
+    def participants(self) -> set[str]:
+        return {peer for side in (self.inputs, self.outputs) for peer in side if peer is not None}
+
+    def net_amount(self, address: str) -> int:
+        return self.outputs.get(address, 0) - self.inputs.get(address, 0)
+
+
 @dataclass
 class AssetFlow:
     symbol: str
@@ -65,6 +77,10 @@ class AssetFlow:
     unassigned_outgoing: int = 0
     linked_senders: dict[str, str] = field(default_factory=dict)
     linked_recipients: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def utxo_network(self) -> UtxoNetwork | None:
+        return None if self.contract else UTXO_NETWORKS.get(self.symbol.lower())
 
     def has_match(self, matches: Collection[str]) -> bool:
         return any(not peers.keys().isdisjoint(matches) for peers in (
@@ -86,7 +102,7 @@ class WalletReport:
     wallet_label: WalletLabel | None = None
     history_provider: str = ""
     history_note: str = ""
-    shared_transactions: list["BitcoinTransaction"] = field(default_factory=list)
+    shared_transactions: list[UtxoTransaction] = field(default_factory=list)
     participant_labels: dict[str, WalletLabel] = field(default_factory=dict)
     participant_sanctions: dict[str, list[str]] = field(default_factory=dict)
     category_matches: dict[str, CategoryMatch] = field(default_factory=dict)
@@ -173,7 +189,7 @@ class WalletReport:
         if review:
             names = ", ".join(sorted({scored[peer].entity for peer in review}))
             self.limitations.append(
-                f"Possible Bitcoin links to flagged addresses ({len(review)}): {names}. "
+                f"Possible links to flagged addresses ({len(review)}): {names}. "
                 "Review multi-input transactions. These links alone do not raise the score."
             )
 

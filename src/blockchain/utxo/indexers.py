@@ -3,11 +3,11 @@ from contextlib import closing
 from http.client import HTTPException, HTTPSConnection
 
 from ..addresses import bitcoin_address
+from . import UtxoNetwork
 
 BLOCKCHAIN_INFO = "Blockchain.info"
-BLOCKSTREAM = "Blockstream Esplora"
 PAGE_SIZE = 500
-BLOCKSTREAM_PAGE_SIZE = 25
+ESPLORA_PAGE_SIZE = 25
 MAX_BYTES = 32 * 1024 * 1024
 
 
@@ -21,17 +21,17 @@ def fetch_json(host: str, path: str) -> dict | list:
             connection.request("GET", path)
             with connection.getresponse() as response:
                 if response.status == 400:
-                    raise IndexerError(f"{host} rejected the request. Check the Bitcoin address.")
+                    raise IndexerError(f"{host} rejected the request. Check the address and network.")
                 if response.status == 429:
                     raise IndexerError(f"{host} request limit reached. Retry later.")
                 if response.status != 200:
                     raise IndexerError(f"{host} returned HTTP {response.status}. Retry later.")
                 data = response.read(MAX_BYTES + 1)
                 if len(data) > MAX_BYTES:
-                    raise IndexerError(f"The Bitcoin history page from {host} is too large.")
+                    raise IndexerError(f"The history page from {host} is too large.")
                 return json.loads(data)
     except (OSError, HTTPException, ValueError, RecursionError) as error:
-        raise IndexerError(f"Could not read Bitcoin history from {host}. Retry later.") from error
+        raise IndexerError(f"Could not read transaction history from {host}. Retry later.") from error
 
 
 def blockchain_page(address: str, offset: int) -> tuple[list[dict], int]:
@@ -53,11 +53,11 @@ def blockchain_page(address: str, offset: int) -> tuple[list[dict], int]:
     return rows, total
 
 
-def blockstream_page(address: str, cursor: str) -> list[dict]:
+def esplora_page(network: UtxoNetwork, address: str, cursor: str) -> list[dict]:
     path = f"/api/address/{address}/txs/chain"
     if cursor:
         path += "/" + cursor
-    rows = fetch_json("blockstream.info", path)
-    if not isinstance(rows, list) or len(rows) > BLOCKSTREAM_PAGE_SIZE:
-        raise IndexerError("Unexpected Bitcoin history from Blockstream.")
+    rows = fetch_json(network.esplora_host, path)
+    if not isinstance(rows, list) or len(rows) > ESPLORA_PAGE_SIZE:
+        raise IndexerError(f"Unexpected {network.name} history from {network.esplora_name}.")
     return rows

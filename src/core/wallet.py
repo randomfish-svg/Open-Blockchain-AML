@@ -1,12 +1,13 @@
 from collections.abc import Callable
 
-from ..blockchain.addresses import RE_EVM, RE_TRON, bitcoin_address, normalize_address
+from ..blockchain.addresses import RE_EVM, RE_TRON, normalize_address
 from ..blockchain.evm import EVM_NETWORKS
+from ..blockchain.utxo import UTXO_NETWORKS
 
 WALLET_NETWORKS = {
     **{network.name: (chain, RE_EVM) for chain, network in EVM_NETWORKS.items()},
     "TRON": ("tron", RE_TRON),
-    "Bitcoin": ("btc", None),
+    **{network.name: (chain, None) for chain, network in UTXO_NETWORKS.items()},
 }
 NETWORK_BY_NAME = {name.lower(): rules for name, rules in WALLET_NETWORKS.items()}
 
@@ -33,9 +34,9 @@ def normalize_wallet(address: str, network: str) -> tuple[str, str]:
     if rules is None:
         raise InvalidWalletError("Select a supported network.")
     chain, pattern = rules
-    if chain == "btc":
+    if pattern is None:
         try:
-            return bitcoin_address(address.strip()), chain
+            return UTXO_NETWORKS[chain].normalize_address(address.strip()), chain
         except ValueError as error:
             raise InvalidWalletError(str(error)) from error
 

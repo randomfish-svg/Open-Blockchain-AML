@@ -18,18 +18,17 @@ from ...core.first_hop import WalletReport
 from ..exchanges import exchange_icon, exchange_name
 
 
-def btc(amount: int) -> str:
-    whole, fraction = divmod(abs(amount), 100_000_000)
-    return f"{whole}.{fraction:08d}".rstrip("0").rstrip(".") + " BTC"
-
-
-class BitcoinTransactions(QDialog):
+class UtxoTransactions(QDialog):
     def __init__(
         self, parent: QWidget, report: WalletReport, side: int | None = None, peer: str = "",
     ):
         super().__init__(parent)
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowTitle("Bitcoin transaction details")
+        network = report.assets[""].utxo_network
+        if network is None:
+            raise ValueError("Transaction details require a Bitcoin or Litecoin report.")
+        self.network = network
+        self.setWindowTitle(f"{self.network.name} transaction details")
         self.resize(920, 680)
         self.setStyleSheet("""
             QDialog { background: white; }
@@ -61,7 +60,7 @@ class BitcoinTransactions(QDialog):
         layout.addWidget(hint)
         self.picker = QComboBox()
         self.picker.setFixedHeight(36)
-        self.picker.setAccessibleName("Bitcoin transaction")
+        self.picker.setAccessibleName(f"{self.network.name} transaction")
         for tx in report.shared_transactions:
             net = tx.net_amount(report.address)
             if peer:
@@ -72,7 +71,7 @@ class BitcoinTransactions(QDialog):
                 continue
             self.transactions.append(tx)
             sign = "+" if net > 0 else "−" if net < 0 else ""
-            change = f"Checked address   {sign}{btc(net)}"
+            change = f"Checked address   {sign}{self.format_amount(net)}"
             self.picker.addItem(f"{len(self.transactions)}   ·   {tx.txid[:14]}…   ·   {change}")
         layout.addWidget(self.picker)
         row = QHBoxLayout()
@@ -110,12 +109,17 @@ class BitcoinTransactions(QDialog):
             copy.setEnabled(False)
             self.hint.setText("Transaction details are unavailable. Run a new check.")
 
+    def format_amount(self, amount: int) -> str:
+        whole, fraction = divmod(abs(amount), 100_000_000)
+        value = f"{whole}.{fraction:08d}".rstrip("0").rstrip(".")
+        return f"{value} {self.network.symbol}"
+
     def show_transaction(self, index: int) -> None:
         tx = self.transactions[index]
         self.txid.setText(tx.txid)
         self.hint.setText("Click a row to copy the full address.")
         for (title, heading, table), amounts in zip(self.tables, (tx.inputs, tx.outputs), strict=True):
-            heading.setText(f"{title} ({len(amounts):,})   ·   {btc(sum(amounts.values()))}")
+            heading.setText(f"{title} ({len(amounts):,})   ·   {self.format_amount(sum(amounts.values()))}")
             table.clear()
             ordered = sorted(amounts, key=lambda a: (
                 a != self.report.address, a != self.peer, a not in self.report.participant_sanctions,
@@ -125,7 +129,9 @@ class BitcoinTransactions(QDialog):
                 label = self.report.participant_labels.get(address)
                 name = exchange_name(label.entity) if label else "Unknown"
                 sources = ", ".join(self.report.participant_sanctions.get(address, []))
-                item = QTreeWidgetItem([address or "Unidentified script", name, sources, btc(amounts[address])])
+                item = QTreeWidgetItem([
+                    address or "Unidentified script", name, sources, self.format_amount(amounts[address]),
+                ])
                 item.setData(0, Qt.UserRole, address)
                 item.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
                 if label and label.category == "exchange":

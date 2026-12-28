@@ -307,6 +307,7 @@ class FundFlows(QFrame):
         side = self.direction.currentIndex()
         shares = [item for item in self.flows[side] if item.amount]
         unassigned = self.asset.unassigned_outgoing if side else self.asset.unassigned_incoming
+        network = self.asset.utxo_network
         can_inspect = bool(unassigned and self.picker.report.shared_transactions)
         self.details.setVisible(can_inspect)
         total = sum(item.amount for item in shares) + unassigned
@@ -324,11 +325,12 @@ class FundFlows(QFrame):
             if visible:
                 item = slices[index]
                 dot.setStyleSheet(f"color: {item.color}; font-size: 12px;")
-                if unassigned and index == 0:
+                if network and unassigned and index == 0:
                     label.setVisible(not can_inspect)
                     label.setText("Unassigned")
-                    label.setToolTip(f"{unassigned:,} sat across transactions with multiple sources")
-                    self.details.setToolTip(f"{unassigned:,} sat · Click to inspect transactions")
+                    amount = f"{unassigned:,} {network.atomic_unit}"
+                    label.setToolTip(f"{amount} across transactions with multiple sources")
+                    self.details.setToolTip(f"{amount} · Click to inspect transactions")
                 else:
                     label.setText(short_address(item.address) if item.address else "Other addresses")
                     label.setToolTip(item.address + (" · " + item.sources if item.sources else ""))
@@ -340,15 +342,15 @@ class FundFlows(QFrame):
         self.donut.unit = self.asset.symbol if self.asset.decimals is not None else "Raw units"
         self.donut.update()
         caption = "Share of transferred volume" if shares else "No transfers in this direction."
-        if shares and self.asset.symbol == "BTC" and not self.asset.contract:
+        if shares and network:
             self.donut.total = f"{value:.8f}".rstrip("0").rstrip(".")
-            caption = "Share of attributed BTC volume"
+            caption = f"Share of attributed {self.asset.symbol} volume"
             if unassigned:
                 caption = (
                     "Unassigned spend may include fees." if side
                     else "Unassigned receipts have multiple possible sources."
                 )
-            self.donut.setToolTip(f"{total:,} sat")
+            self.donut.setToolTip(f"{total:,} {network.atomic_unit}")
         else:
             self.donut.setToolTip("")
         if shares and self.picker.report.history_provider:

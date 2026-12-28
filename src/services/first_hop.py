@@ -1,10 +1,11 @@
 from collections.abc import Callable
 
-from ..blockchain.bitcoin.history import load_history as load_bitcoin_history
 from ..blockchain.evm import EVM_NETWORKS
 from ..blockchain.evm.history import load_history
-from ..core.bitcoin import BitcoinAnalysis
+from ..blockchain.utxo import UTXO_NETWORKS
+from ..blockchain.utxo.history import load_history as load_utxo_history
 from ..core.first_hop import WalletReport
+from ..core.utxo import UtxoAnalysis
 from ..core.wallet import InvalidWalletError, normalize_wallet
 from ..sanctions import SanctionsUnavailableError
 from ..sanctions.storage import load_sanctions
@@ -13,7 +14,7 @@ from .labels import LabelsUnavailableError, find_labels
 
 FIRST_HOP_CHAINS = {
     **{chain: network.name for chain, network in EVM_NETWORKS.items()},
-    "btc": "Bitcoin",
+    **{chain: network.name for chain, network in UTXO_NETWORKS.items()},
 }
 FIRST_HOP_NETWORKS = tuple(FIRST_HOP_CHAINS.values())
 
@@ -50,9 +51,7 @@ def add_first_hop_labels(report: WalletReport, chain: str, *, include_wallet: bo
         wallets.update(asset.incoming)
         wallets.update(asset.outgoing)
     for tx in report.shared_transactions:
-        wallets.update(tx.inputs)
-        wallets.update(tx.outputs)
-    wallets.discard(None)
+        wallets.update(tx.participants)
     if not include_wallet:
         wallets.discard(report.address)
     if not wallets:
@@ -78,11 +77,12 @@ def load_first_hop(
     report: WalletReport, chain: str, sanctions: dict[str, set[str]],
     on_match: Callable[[], None] | None = None,
 ) -> None:
-    if chain == "btc":
+    if chain in UTXO_NETWORKS:
         report.history_checked = True
-        analysis = BitcoinAnalysis()
+        network = UTXO_NETWORKS[chain]
+        analysis = UtxoAnalysis(network)
         providers = []
-        for provider, transactions, warning in load_bitcoin_history(report.address):
+        for provider, transactions, warning in load_utxo_history(report.address, network):
             if provider not in providers:
                 providers.append(provider)
                 report.history_provider = " + ".join(providers)
