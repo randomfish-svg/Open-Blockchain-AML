@@ -26,7 +26,7 @@ class LabelSync:
         self._worker: Thread | None = None
 
     def start(self) -> None:
-        if self._worker and self._worker.is_alive():
+        if self.status.syncing or self._stop.is_set():
             return
         ready = labels_available(labels.DATABASE_PATH)
         message = "Checking wallet label updates…" if ready else "Preparing wallet labels…"
