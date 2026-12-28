@@ -93,6 +93,8 @@ def load_first_hop(
                 if report.matches and on_match:
                     on_match()
                     on_match = None
+            if transactions or not warning:
+                report.transaction_count = analysis.confirmed
         analysis.summarize(report, sanctions)
         return
 
@@ -102,11 +104,18 @@ def load_first_hop(
         raise IndexerUnavailableError(str(error)) from error
     report.history_checked = True
     report.history_provider = client.network.provider
+    txids: set[str | None] = set()
+    history_loaded = False
     for transfers, warning in load_history(client, report.address):
         if warning:
             report.limitations.append(warning)
+        if transfers or not warning:
+            history_loaded = True
         for transfer in transfers:
+            txids.add(transfer.txid)
             report.add_transfer(transfer, sanctions)
             if report.matches and on_match:
                 on_match()
                 on_match = None
+    if history_loaded and None not in txids:
+        report.transaction_count = len(txids)

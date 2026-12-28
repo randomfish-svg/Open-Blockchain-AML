@@ -24,6 +24,7 @@ def save_check(address: str, network: str, report: WalletReport | None) -> None:
         "history_checked": report.history_checked,
         "history_provider": report.history_provider,
         "history_note": report.history_note,
+        "transaction_count": report.transaction_count,
         "matches": {peer: sorted(sources) for peer, sources in report.matches.items()},
         "category_matches": {peer: asdict(match) for peer, match in report.category_matches.items()},
         "tag_matches": {peer: asdict(match) for peer, match in report.tag_matches.items()},
@@ -58,6 +59,7 @@ def get_report(entry: CheckEntry) -> WalletReport:
             history_checked=data["history_checked"],
             history_provider=data.get("history_provider", "Etherscan" if data["history_checked"] else ""),
             history_note=data.get("history_note", ""),
+            transaction_count=data.get("transaction_count"),
             shared_transactions=[
                 BitcoinTransaction(txid, dict(inputs), dict(outputs))
                 for txid, inputs, outputs in data.get("shared_transactions", [])

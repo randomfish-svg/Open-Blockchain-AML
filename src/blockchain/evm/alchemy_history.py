@@ -5,7 +5,7 @@ from time import monotonic, sleep
 
 from ...core.first_hop import Transfer
 from ..addresses import RE_EVM
-from .indexers import Alchemy, IndexerError
+from .indexers import Alchemy, IndexerError, transaction_hash
 
 MAX_REQUESTS = 3
 REQUEST_INTERVAL = 0.4
@@ -32,9 +32,10 @@ def parse_transfer(row: dict, address: str, incoming: bool, native: str) -> Tran
         return None
 
     peer = sender if incoming else recipient
+    txid = transaction_hash(row)
     category = row.get("category")
     if category in ("external", "internal"):
-        return Transfer(peer, incoming, amount, native, 18)
+        return Transfer(peer, incoming, amount, native, 18, txid=txid)
     contract = str(raw.get("address") or "").lower()
     if category != "erc20" or not RE_EVM.fullmatch(contract):
         raise ValueError
@@ -43,7 +44,7 @@ def parse_transfer(row: dict, address: str, incoming: bool, native: str) -> Tran
         symbol = "Token"
     precision = str(raw.get("decimal", ""))
     decimals = int(precision, 16) if re.fullmatch(r"0x[0-9a-fA-F]{1,2}", precision) else None
-    return Transfer(peer, incoming, amount, symbol, decimals, contract)
+    return Transfer(peer, incoming, amount, symbol, decimals, contract, txid)
 
 
 def load_alchemy_history(client: Alchemy, address: str) -> Iterator[tuple[list[Transfer], str]]:

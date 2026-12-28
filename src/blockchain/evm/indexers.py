@@ -1,4 +1,5 @@
 import json
+import re
 from contextlib import closing
 from dataclasses import dataclass, field
 from http.client import HTTPException, HTTPSConnection
@@ -9,6 +10,13 @@ from .network import Network
 
 class IndexerError(RuntimeError):
     pass
+
+
+def transaction_hash(row: dict) -> str | None:
+    value = row.get("hash")
+    if isinstance(value, str) and re.fullmatch(r"0x[0-9a-fA-F]{64}", value):
+        return value.lower()
+    return None
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,7 @@ from time import monotonic, sleep
 
 from ...core.first_hop import Transfer
 from ..addresses import RE_EVM
-from .indexers import Etherscan, IndexerError
+from .indexers import Etherscan, IndexerError, transaction_hash
 
 HISTORY = {
     "txlist": ("Native transfers", None),
@@ -34,8 +34,9 @@ def parse_transfer(row: dict, address: str, action: str, native: str) -> Transfe
 
     incoming = recipient == address
     peer = sender if incoming else recipient
+    txid = transaction_hash(row)
     if action != "tokentx":
-        return Transfer(peer, incoming, amount, native, 18)
+        return Transfer(peer, incoming, amount, native, 18, txid=txid)
 
     contract = str(row.get("contractAddress", "")).lower()
     if not RE_EVM.fullmatch(contract):
@@ -47,7 +48,7 @@ def parse_transfer(row: dict, address: str, action: str, native: str) -> Transfe
     decimals = int(precision) if precision.isdecimal() and len(precision) <= 3 else None
     if decimals is not None and decimals > 255:
         decimals = None
-    return Transfer(peer, incoming, amount, symbol, decimals, contract)
+    return Transfer(peer, incoming, amount, symbol, decimals, contract, txid)
 
 
 def load_etherscan_history(client: Etherscan, address: str) -> Iterator[tuple[list[Transfer], str]]:

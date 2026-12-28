@@ -49,6 +49,7 @@ class Transfer:
     symbol: str
     decimals: int | None
     contract: str = ""
+    txid: str | None = None
 
 
 @dataclass
@@ -90,6 +91,7 @@ class WalletReport:
     participant_sanctions: dict[str, list[str]] = field(default_factory=dict)
     category_matches: dict[str, CategoryMatch] = field(default_factory=dict)
     tag_matches: dict[str, TagMatch] = field(default_factory=dict)
+    transaction_count: int | None = None
 
     @property
     def category_risk_score(self) -> int | None:

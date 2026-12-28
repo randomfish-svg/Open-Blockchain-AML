@@ -89,6 +89,15 @@ class WalletResult(BaseModel):
     history_checked: bool
     history_provider: str
     history_note: str
+    transaction_count: int | None = Field(
+        ge=0,
+        description=(
+            "Unique transactions analyzed in this check across both directions. "
+            "Counts confirmed Bitcoin transactions and EVM transactions with eligible transfers. "
+            "Zero means no qualifying transactions were found. Null means history was skipped, "
+            "unavailable or missing transaction IDs. See limitations for partial history."
+        ),
+    )
     limitations: list[str]
     labels_error: str
     save_error: str
@@ -176,6 +185,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
         history_checked=report.history_checked,
         history_provider=report.history_provider,
         history_note=report.history_note,
+        transaction_count=report.transaction_count,
         limitations=report.limitations,
         labels_error=report.labels_error,
         save_error=report.save_error,
