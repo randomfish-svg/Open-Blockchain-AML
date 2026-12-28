@@ -100,14 +100,14 @@ def graph_flows(asset: AssetFlow, report: WalletReport) -> tuple[list[Share], li
 
 
 class AssetPicker(QComboBox):
-    FLOW_ROLE = Qt.UserRole + 1
+    FLOW_ROLE = Qt.ItemDataRole.UserRole + 1
 
     def __init__(self):
         super().__init__()
         self.setAccessibleName("Asset and token contract")
         self.setFixedHeight(34)
         self.setMinimumWidth(178)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
         self.show_unlisted = QCheckBox()
         self.show_unlisted.setStyleSheet("color: #535b71; font-size: 13px;")
@@ -152,7 +152,7 @@ class AssetPicker(QComboBox):
             label = "Counterparty risk · " + label
         self.addItem(label, asset.contract)
         self.setItemData(self.count() - 1, asset, self.FLOW_ROLE)
-        self.setItemData(self.count() - 1, (source + "\n" + asset.contract).strip(), Qt.ToolTipRole)
+        self.setItemData(self.count() - 1, (source + "\n" + asset.contract).strip(), Qt.ItemDataRole.ToolTipRole)
 
     def toggle_unlisted(self, show: bool) -> None:
         if show:
@@ -168,7 +168,7 @@ class AssetPicker(QComboBox):
 
     def selected_flows(self) -> tuple[AssetFlow, list[Share], list[Share]]:
         asset = self.currentData(self.FLOW_ROLE)
-        self.setToolTip(self.currentData(Qt.ToolTipRole))
+        self.setToolTip(self.currentData(Qt.ItemDataRole.ToolTipRole))
         incoming, outgoing = graph_flows(asset, self.report)
         return asset, incoming, outgoing
 
@@ -183,7 +183,7 @@ class Donut(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         with QPainter(self) as painter:
-            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             ring = QRectF(13, 13, 142, 142)
             painter.setPen(QPen(QColor("#eef0f6"), 21))
             painter.drawEllipse(ring)
@@ -191,7 +191,7 @@ class Donut(QWidget):
             for share in self.slices:
                 span = round(360 * 16 * share.amount / share.total)
                 gap = min(32, span // 5) if len(self.slices) > 1 else 0
-                painter.setPen(QPen(QColor(share.color), 21, Qt.SolidLine, Qt.FlatCap))
+                painter.setPen(QPen(QColor(share.color), 21, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
                 painter.drawArc(ring, angle, gap - span)
                 angle -= span
 
@@ -200,13 +200,13 @@ class Donut(QWidget):
             font.setPixelSize(16 if len(self.total) > 9 else 18)
             painter.setFont(font)
             painter.setPen(QColor("#191c2d"))
-            painter.drawText(24, 58, 120, 29, Qt.AlignCenter, self.total)
+            painter.drawText(24, 58, 120, 29, Qt.AlignmentFlag.AlignCenter, self.total)
             font.setBold(False)
             font.setPixelSize(13)
             painter.setFont(font)
             painter.setPen(QColor("#626a80"))
-            text = painter.fontMetrics().elidedText(self.unit, Qt.ElideRight, 108)
-            painter.drawText(24, 88, 120, 22, Qt.AlignCenter, text)
+            text = painter.fontMetrics().elidedText(self.unit, Qt.TextElideMode.ElideRight, 108)
+            painter.drawText(24, 88, 120, 22, Qt.AlignmentFlag.AlignCenter, text)
 
 
 class FundFlows(QFrame):
@@ -215,7 +215,8 @@ class FundFlows(QFrame):
     details_requested = Signal(int)
 
     def __init__(self):
-        super().__init__(objectName="card")
+        super().__init__()
+        self.setObjectName("card")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 16, 22, 18)
         header = QHBoxLayout()
@@ -248,7 +249,7 @@ class FundFlows(QFrame):
         body.addLayout(legend, 1)
         self.rows = []
         self.details = QPushButton("Unassigned  ›")
-        self.details.setCursor(Qt.PointingHandCursor)
+        self.details.setCursor(Qt.CursorShape.PointingHandCursor)
         self.details.setStyleSheet("""
             QPushButton { color: #915300; background: #fff2da; font-size: 13px;
                           text-align: left; padding: 3px 6px; border-radius: 6px; }

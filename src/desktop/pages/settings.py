@@ -3,7 +3,6 @@ from PySide6.QtGui import QHideEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -18,6 +17,7 @@ from ...services.settings import (
     remove_api_key,
     save_api_key,
 )
+from ..widgets import styled_label
 
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
@@ -44,7 +44,8 @@ STYLE = """
 
 class ApiKeyCard(QFrame):
     def __init__(self, provider: str, networks: list[str]):
-        super().__init__(objectName="card")
+        super().__init__()
+        self.setObjectName("card")
         self.provider = provider
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 22)
@@ -52,17 +53,18 @@ class ApiKeyCard(QFrame):
 
         header = QHBoxLayout()
         header.setSpacing(12)
-        header.addWidget(QLabel(provider, objectName="provider"))
-        self.saved = QLabel("Saved", objectName="saved")
+        header.addWidget(styled_label("provider", provider))
+        self.saved = styled_label("saved", "Saved")
         header.addWidget(self.saved)
         header.addStretch()
-        self.remove = QPushButton("Remove", objectName="remove")
-        self.remove.setCursor(Qt.PointingHandCursor)
+        self.remove = QPushButton("Remove")
+        self.remove.setObjectName("remove")
+        self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
         self.remove.clicked.connect(self.remove_key)
         header.addWidget(self.remove)
         layout.addLayout(header)
 
-        chains = QLabel(" · ".join(networks).replace("-", "‑"), objectName="networks")
+        chains = styled_label("networks", " · ".join(networks).replace("-", "‑"))
         chains.setWordWrap(True)
         layout.addWidget(chains)
         layout.addSpacing(6)
@@ -71,11 +73,11 @@ class ApiKeyCard(QFrame):
         row.setSpacing(12)
         self.field = QLineEdit()
         self.field.setAccessibleName(f"{provider} API key")
-        self.field.setEchoMode(QLineEdit.Password)
+        self.field.setEchoMode(QLineEdit.EchoMode.Password)
         self.field.setFixedHeight(44)
         self.field.returnPressed.connect(self.save_key)
         self.save = QPushButton("Save key")
-        self.save.setCursor(Qt.PointingHandCursor)
+        self.save.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save.setFixedHeight(44)
         self.save.setEnabled(False)
         self.save.clicked.connect(self.save_key)
@@ -83,7 +85,7 @@ class ApiKeyCard(QFrame):
         row.addWidget(self.field, 1)
         row.addWidget(self.save)
         layout.addLayout(row)
-        self.error = QLabel(objectName="error")
+        self.error = styled_label("error")
         self.error.setWordWrap(True)
         self.error.hide()
         self.field.textChanged.connect(self.error.hide)
@@ -109,9 +111,9 @@ class ApiKeyCard(QFrame):
     def remove_key(self) -> None:
         answer = QMessageBox.question(
             self, "Remove API key", f"Remove the saved {self.provider} API key?",
-            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel,
         )
-        if answer != QMessageBox.Yes:
+        if answer != QMessageBox.StandardButton.Yes:
             return
         try:
             remove_api_key(self.provider)
@@ -127,12 +129,13 @@ class SettingsPage(QScrollArea):
         super().__init__()
         self.setWidgetResizable(True)
         self.setStyleSheet(STYLE)
-        content = QWidget(objectName="content")
+        content = QWidget()
+        content.setObjectName("content")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(20)
-        layout.addWidget(QLabel("Settings", objectName="title"))
-        self.error = QLabel(objectName="error")
+        layout.addWidget(styled_label("title", "Settings"))
+        self.error = styled_label("error")
         self.error.setWordWrap(True)
         layout.addWidget(self.error)
         self.cards = [ApiKeyCard(name, chains) for name, chains in PROVIDER_NETWORKS.items()]

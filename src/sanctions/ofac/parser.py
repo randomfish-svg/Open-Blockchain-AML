@@ -169,7 +169,7 @@ def parse_ofac_crypto_addresses(
         if event == "end" and not in_feature and not in_feature_type:
             elem.clear()
 
-    stats["symbol_counts"] = dict(
+    symbol_counts = dict(
         Counter(record.evidence["ofac_symbol"] or "unknown" for record in records)
     )
-    return records, stats_for_records(records, stats)
+    return records, stats_for_records(records, {**stats, "symbol_counts": symbol_counts})

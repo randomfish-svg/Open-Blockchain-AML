@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QScrollArea, QWidget
 
 from ...services.sanctions import SanctionsList, get_sanctions_summary
 from .. import ASSETS
+from ..widgets import styled_label
 
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
@@ -22,24 +23,26 @@ STYLE = """
 
 
 def summary_card(title: str, value: str, icon_name: str) -> QFrame:
-    card = QFrame(objectName="card")
+    card = QFrame()
+    card.setObjectName("card")
     layout = QGridLayout(card)
     layout.setContentsMargins(22, 20, 22, 20)
     layout.setHorizontalSpacing(16)
     layout.setVerticalSpacing(3)
 
-    icon = QLabel(objectName="icon")
+    icon = styled_label("icon")
     icon.setFixedSize(48, 48)
-    icon.setAlignment(Qt.AlignCenter)
+    icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
     icon.setPixmap(QIcon(str(ASSETS / icon_name)).pixmap(24, 24))
     layout.addWidget(icon, 0, 0, 2, 1)
-    layout.addWidget(QLabel(title, objectName="caption"), 0, 1)
-    layout.addWidget(QLabel(value, objectName="value"), 1, 1)
+    layout.addWidget(styled_label("caption", title), 0, 1)
+    layout.addWidget(styled_label("value", value), 1, 1)
     return card
 
 
 def sanctions_table(lists: list[SanctionsList]) -> QFrame:
-    table = QFrame(objectName="card")
+    table = QFrame()
+    table.setObjectName("card")
     layout = QGridLayout(table)
     layout.setContentsMargins(24, 0, 24, 0)
     layout.setHorizontalSpacing(20)
@@ -48,25 +51,26 @@ def sanctions_table(lists: list[SanctionsList]) -> QFrame:
     layout.setColumnStretch(1, 1)
 
     for column, title in enumerate(("Sanctions list", "Status", "Records")):
-        header = QLabel(title, objectName="caption")
+        header = styled_label("caption", title)
         header.setFixedHeight(52)
-        layout.addWidget(header, 0, column, Qt.AlignRight if column == 2 else Qt.AlignLeft)
+        layout.addWidget(header, 0, column, Qt.AlignmentFlag.AlignRight if column == 2 else Qt.AlignmentFlag.AlignLeft)
 
     for index, item in enumerate(lists, start=1):
         row = index * 2
-        divider = QFrame(objectName="divider")
+        divider = QFrame()
+        divider.setObjectName("divider")
         divider.setFixedHeight(1)
         layout.addWidget(divider, row - 1, 0, 1, 3)
 
         name = QLabel(item.name)
-        name.setTextFormat(Qt.PlainText)
+        name.setTextFormat(Qt.TextFormat.PlainText)
         name.setWordWrap(True)
         name.setMinimumHeight(64)
         status = QLabel("Loaded" if item.records else "No records")
         status.setObjectName("loaded" if item.records else "empty")
         layout.addWidget(name, row, 0)
-        layout.addWidget(status, row, 1, Qt.AlignVCenter | Qt.AlignLeft)
-        layout.addWidget(QLabel(f"{item.records:,}"), row, 2, Qt.AlignRight)
+        layout.addWidget(status, row, 1, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(QLabel(f"{item.records:,}"), row, 2, Qt.AlignmentFlag.AlignRight)
     return table
 
 
@@ -78,19 +82,20 @@ class SanctionsPage(QScrollArea):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        content = QWidget(objectName="content")
+        content = QWidget()
+        content.setObjectName("content")
         layout = QGridLayout(content)
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(20)
         layout.setColumnStretch(0, 1)
         layout.setColumnStretch(1, 1)
         layout.setRowStretch(3, 1)
-        layout.addWidget(QLabel("Sanctions", objectName="title"), 0, 0, 1, 2)
+        layout.addWidget(styled_label("title", "Sanctions"), 0, 0, 1, 2)
 
         try:
             summary = get_sanctions_summary()
         except RuntimeError as error:
-            message = QLabel(f"{error} Check the file and reopen this tab.", objectName="error")
+            message = styled_label("error", f"{error} Check the file and reopen this tab.")
             message.setWordWrap(True)
             layout.addWidget(message, 1, 0, 1, 2)
         else:

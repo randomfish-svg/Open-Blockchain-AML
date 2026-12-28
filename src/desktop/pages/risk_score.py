@@ -82,10 +82,12 @@ class RiskGauge(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedSize(280, 158)
-        self.value = 0
-        self.number = QLabel(alignment=Qt.AlignCenter)
+        self.value: int | None = 0
+        self.number = QLabel()
+        self.number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.number.setStyleSheet("color: #171b30; font-size: 53px; font-weight: 700;")
-        caption = QLabel("out of 100", alignment=Qt.AlignCenter)
+        caption = QLabel("out of 100")
+        caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caption.setStyleSheet("color: #70778c; font-size: 14px;")
 
         layout = QVBoxLayout(self)
@@ -97,7 +99,7 @@ class RiskGauge(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         with QPainter(self) as painter:
-            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.translate(self.width() / 2, 140)
             gradient = QConicalGradient(0, 0, 0)
             gradient.setColorAt(0, QColor("#ef475d"))
@@ -108,7 +110,7 @@ class RiskGauge(QWidget):
             gradient.setColorAt(0.46, QColor("#2dc791"))
             gradient.setColorAt(0.50, QColor("#1dc290"))
             gradient.setColorAt(1, QColor("#ef475d"))
-            painter.setPen(QPen(gradient, 4.25, Qt.SolidLine, Qt.RoundCap))
+            painter.setPen(QPen(gradient, 4.25, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             for index in range(54):
                 angle = 180 * (1 - index / 53)
                 inner = QLineF.fromPolar(105, angle).p2()
@@ -120,11 +122,11 @@ class RiskGauge(QWidget):
             marker = QLineF.fromPolar(119, 180 * (1 - self.value / 100)).p2()
             shadow = QRadialGradient(marker + QPointF(0, 1), 17)
             shadow.setColorAt(0.6, QColor(49, 44, 74, 80))
-            shadow.setColorAt(1, Qt.transparent)
-            painter.setPen(Qt.NoPen)
+            shadow.setColorAt(1, Qt.GlobalColor.transparent)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(shadow)
             painter.drawEllipse(marker, 17, 18)
-            painter.setBrush(Qt.white)
+            painter.setBrush(Qt.GlobalColor.white)
             painter.drawEllipse(marker, 12.5, 12.5)
             painter.setBrush(QColor("#222538"))
             painter.drawEllipse(marker, 7.5, 7.5)
@@ -132,7 +134,8 @@ class RiskGauge(QWidget):
 
 class RiskScoreCard(QFrame):
     def __init__(self):
-        super().__init__(objectName="card")
+        super().__init__()
+        self.setObjectName("card")
         self.setMaximumWidth(364)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 19)
@@ -142,13 +145,14 @@ class RiskScoreCard(QFrame):
         layout.addWidget(title)
         layout.addSpacing(20)
         self.gauge = RiskGauge()
-        layout.addWidget(self.gauge, alignment=Qt.AlignHCenter)
+        layout.addWidget(self.gauge, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addSpacing(8)
         self.level = QLabel()
-        layout.addWidget(self.level, alignment=Qt.AlignHCenter)
+        layout.addWidget(self.level, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         layout.addSpacing(20)
-        divider = QFrame(objectName="divider")
+        divider = QFrame()
+        divider.setObjectName("divider")
         divider.setFixedHeight(1)
         layout.addWidget(divider)
         layout.addSpacing(16)

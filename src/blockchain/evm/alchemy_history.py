@@ -48,7 +48,7 @@ def parse_transfer(row: dict, address: str, incoming: bool, native: str) -> Tran
 
 
 def load_alchemy_history(client: Alchemy, address: str) -> Iterator[tuple[list[Transfer], str]]:
-    pages = deque([("incoming", None), ("outgoing", None)])
+    pages: deque[tuple[str, str | None]] = deque([("incoming", None), ("outgoing", None)])
     seen = set()
     next_request = 0.0
     for _ in range(MAX_REQUESTS):

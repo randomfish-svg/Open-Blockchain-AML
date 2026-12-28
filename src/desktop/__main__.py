@@ -80,11 +80,11 @@ def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
     navigation = QButtonGroup(sidebar)
     for index, (title, icon_name, page_class) in enumerate(TABS):
         icon = QIcon(str(ASSETS / f"{icon_name}.svg"))
-        icon.addFile(str(ASSETS / f"{icon_name}-active.svg"), QSize(), QIcon.Normal, QIcon.On)
+        icon.addFile(str(ASSETS / f"{icon_name}-active.svg"), QSize(), QIcon.Mode.Normal, QIcon.State.On)
         button = QPushButton(icon, title)
         button.setIconSize(QSize(28, 20))
         button.setFixedHeight(44)
-        button.setCursor(Qt.PointingHandCursor)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setCheckable(True)
         button.setChecked(index == 0)
         navigation.addButton(button, index)
@@ -98,6 +98,7 @@ def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
     navigation.idClicked.connect(pages.setCurrentIndex)
     aml = pages.findChild(AmlCheckPage)
     history = pages.findChild(HistoryPage)
+    assert aml is not None and history is not None
 
     def open_report(entry, report):
         if not aml.form_card.isEnabled():
@@ -131,7 +132,9 @@ class DesktopWindow(QStackedWidget):
         self.labels_changed.connect(self.show_label_status)
         self.setup.retry.clicked.connect(self.sync.start)
         self.indicator.retry.clicked.connect(self.sync.start)
-        QApplication.instance().aboutToQuit.connect(self.sync.stop)
+        app = QApplication.instance()
+        assert app is not None
+        app.aboutToQuit.connect(self.sync.stop)
         self.sync.start()
 
     @Slot(object)
@@ -144,7 +147,8 @@ class DesktopWindow(QStackedWidget):
             layout = QHBoxLayout(self.workspace)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(0)
-            pages = QStackedWidget(objectName="workspace")
+            pages = QStackedWidget()
+            pages.setObjectName("workspace")
             layout.addWidget(create_sidebar(pages, self.indicator))
             layout.addWidget(pages, 1)
         self.setCurrentWidget(self.workspace)

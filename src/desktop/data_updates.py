@@ -40,7 +40,9 @@ class UpdateStatus(QWidget):
         self.worker.failed.connect(self.show_error)
         self.worker.finished.connect(self.finish)
         self.retry.clicked.connect(self.start)
-        QCoreApplication.instance().aboutToQuit.connect(self.stop)
+        app = QCoreApplication.instance()
+        assert app is not None
+        app.aboutToQuit.connect(self.stop)
         self.start()
 
     @Slot()

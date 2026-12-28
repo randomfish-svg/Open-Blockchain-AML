@@ -19,12 +19,12 @@ class InteractiveGraph(GraphCanvas):
     def __init__(self):
         super().__init__()
         self.setMinimumSize(300, 240)
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.drag_start = None
         self.auto_fit = True
         self.min_zoom = MIN_ZOOM
         self.branches: list[GraphBranch] = []
-        self.asset = ""
+        self.asset: str | None = ""
         self.layouts = {}
         self.layout_key = None
         self.copy_timer = QTimer(self)
@@ -114,7 +114,7 @@ class InteractiveGraph(GraphCanvas):
         return None
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return
         QToolTip.hideText()
         self.drag_start = event.position()
@@ -124,14 +124,14 @@ class InteractiveGraph(GraphCanvas):
             self.origin = QPointF(self.transform.dx(), self.transform.dy())
         else:
             self.origin = self.node_rects()[self.drag_node].topLeft()
-        self.setCursor(Qt.ClosedHandCursor)
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return
         self.copy_timer.stop()
         self.drag_start = None
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
         QToolTip.hideText()
         key = self.hit_test(event.position())
         if key is not None and key != ROOT and not self.transaction_target(key, event.position()):
@@ -140,11 +140,11 @@ class InteractiveGraph(GraphCanvas):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self.drag_start is None:
             key = self.hit_test(event.position())
-            self.setCursor(Qt.OpenHandCursor)
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
             if key is None:
                 QToolTip.hideText()
             elif self.transaction_target(key, event.position()):
-                self.setCursor(Qt.PointingHandCursor)
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
                 QToolTip.showText(event.globalPosition().toPoint(), "Click to view transactions", self)
             else:
                 address = self.address if key == ROOT else key[0]
@@ -199,21 +199,21 @@ class InteractiveGraph(GraphCanvas):
             return
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self.drag_start is None or event.button() != Qt.LeftButton:
+        if self.drag_start is None or event.button() != Qt.MouseButton.LeftButton:
             return
         if not self.moved and self.drag_node is not None:
             target = self.transaction_target(self.drag_node, event.position())
             if target:
                 self.copy_timer.stop()
                 self.drag_start = None
-                self.setCursor(Qt.OpenHandCursor)
+                self.setCursor(Qt.CursorShape.OpenHandCursor)
                 self.transaction_requested.emit(*target)
                 return
             self.copy_target = self.address if self.drag_node == ROOT else self.drag_node[0]
             self.copy_position = event.globalPosition().toPoint()
             self.copy_timer.start(QApplication.doubleClickInterval())
         self.drag_start = None
-        self.setCursor(Qt.OpenHandCursor)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def copy_address(self) -> None:
         QApplication.clipboard().setText(self.copy_target)

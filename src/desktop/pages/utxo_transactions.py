@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ...core.first_hop import WalletReport
 from ..exchanges import exchange_icon, exchange_name
+from ..widgets import styled_label
 
 
 class UtxoTransactions(QDialog):
@@ -23,7 +24,7 @@ class UtxoTransactions(QDialog):
         self, parent: QWidget, report: WalletReport, side: int | None = None, peer: str = "",
     ):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         network = report.assets[""].utxo_network
         if network is None:
             raise ValueError("Transaction details require a Bitcoin or Litecoin report.")
@@ -50,7 +51,7 @@ class UtxoTransactions(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 18)
         layout.setSpacing(10)
-        layout.addWidget(QLabel("Transactions with multiple input addresses", objectName="heading"))
+        layout.addWidget(styled_label("heading", "Transactions with multiple input addresses"))
         hint = QLabel(
             "Each row totals one address within this transaction. "
             "A direct link is established when the other inputs cannot cover the output. "
@@ -76,7 +77,7 @@ class UtxoTransactions(QDialog):
         layout.addWidget(self.picker)
         row = QHBoxLayout()
         self.txid = QLabel()
-        self.txid.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.txid.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(self.txid, 1)
         copy = QPushButton("Copy transaction ID")
         copy.clicked.connect(lambda: QApplication.clipboard().setText(self.txid.text()))
@@ -84,7 +85,7 @@ class UtxoTransactions(QDialog):
         layout.addLayout(row)
         self.tables = []
         for title in ("Inputs", "Outputs"):
-            heading = QLabel(objectName="section")
+            heading = styled_label("section")
             layout.addWidget(heading)
             table = QTreeWidget()
             table.setAccessibleName(title)
@@ -92,11 +93,11 @@ class UtxoTransactions(QDialog):
             table.setUniformRowHeights(True)
             table.setHeaderLabels(["Address", "Label", "Sanctions", "Amount"])
             table.header().setStretchLastSection(False)
-            table.header().setSectionResizeMode(0, QHeaderView.Stretch)
+            table.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             table.setColumnWidth(1, 150)
             table.setColumnWidth(2, 100)
             table.setColumnWidth(3, 150)
-            table.setTextElideMode(Qt.ElideMiddle)
+            table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
             table.itemClicked.connect(self.copy_address)
             self.tables.append((title, heading, table))
             layout.addWidget(table, 1)
@@ -132,8 +133,8 @@ class UtxoTransactions(QDialog):
                 item = QTreeWidgetItem([
                     address or "Unidentified script", name, sources, self.format_amount(amounts[address]),
                 ])
-                item.setData(0, Qt.UserRole, address)
-                item.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
+                item.setData(0, Qt.ItemDataRole.UserRole, address)
+                item.setTextAlignment(3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 if label and label.category == "exchange":
                     item.setIcon(1, exchange_icon(label.entity))
                 if sources:
@@ -151,7 +152,7 @@ class UtxoTransactions(QDialog):
             table.scrollToTop()
 
     def copy_address(self, item: QTreeWidgetItem) -> None:
-        address = item.data(0, Qt.UserRole)
+        address = item.data(0, Qt.ItemDataRole.UserRole)
         if address:
             QApplication.clipboard().setText(address)
             self.hint.setText(f"Copied {address}")

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...services.history import PAGE_SIZE, CheckEntry, get_history, get_report
+from ..widgets import styled_label
 
 STYLE = """
     QScrollArea, #content { background: #f7f8fc; border: none; }
@@ -47,7 +48,7 @@ class HistoryPage(QScrollArea):
     def __init__(self):
         super().__init__()
         self.setWidgetResizable(True)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setStyleSheet(STYLE)
         self.page = 0
 
@@ -62,12 +63,13 @@ class HistoryPage(QScrollArea):
 
     def refresh(self, page: int = 0) -> None:
         self.page = page
-        content = QWidget(objectName="content")
+        content = QWidget()
+        content.setObjectName("content")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(20)
-        layout.addWidget(QLabel("History", objectName="title"))
-        self.error = QLabel(objectName="error")
+        layout.addWidget(styled_label("title", "History"))
+        self.error = styled_label("error")
         self.error.setWordWrap(True)
         self.error.hide()
         layout.addWidget(self.error)
@@ -77,7 +79,8 @@ class HistoryPage(QScrollArea):
         except RuntimeError as error:
             self.show_error(str(error))
         else:
-            card = QFrame(objectName="card")
+            card = QFrame()
+            card.setObjectName("card")
             layout.addWidget(card)
             grid = QGridLayout(card)
             grid.setContentsMargins(22, 0, 22, 0)
@@ -85,13 +88,13 @@ class HistoryPage(QScrollArea):
             grid.setVerticalSpacing(0)
             grid.setColumnStretch(1, 1)
             if not entries:
-                empty = QLabel("No checks yet. Run a wallet check to see it here.", objectName="caption")
-                empty.setAlignment(Qt.AlignCenter)
+                empty = styled_label("caption", "No checks yet. Run a wallet check to see it here.")
+                empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 empty.setMinimumHeight(124)
                 grid.addWidget(empty, 0, 0)
             else:
                 for column, title in enumerate(("Local time", "Wallet", "Result", "Risk")):
-                    label = QLabel(title, objectName="caption")
+                    label = styled_label("caption", title)
                     label.setFixedHeight(52)
                     grid.addWidget(label, 0, column)
                 for index, entry in enumerate(entries, start=1):
@@ -101,7 +104,7 @@ class HistoryPage(QScrollArea):
                 footer = QHBoxLayout()
                 start = page * PAGE_SIZE
                 count = f"{start + 1}–{start + len(entries)} of {total} checks"
-                footer.addWidget(QLabel(count, objectName="caption"))
+                footer.addWidget(styled_label("caption", count))
                 footer.addStretch()
                 previous = QPushButton("Previous")
                 previous.setEnabled(page > 0)
@@ -118,19 +121,20 @@ class HistoryPage(QScrollArea):
         self.verticalScrollBar().setValue(0)
 
     def add_row(self, grid: QGridLayout, row: int, entry: CheckEntry) -> None:
-        divider = QFrame(objectName="divider")
+        divider = QFrame()
+        divider.setObjectName("divider")
         divider.setFixedHeight(1)
         grid.addWidget(divider, row - 1, 0, 1, 5)
-        date = QLabel(entry.checked_at.astimezone().strftime("%Y-%m-%d\n%H:%M:%S"), objectName="caption")
+        date = styled_label("caption", entry.checked_at.astimezone().strftime("%Y-%m-%d\n%H:%M:%S"))
         date.setFixedHeight(68)
         grid.addWidget(date, row, 0)
         identity = QVBoxLayout()
         identity.setSpacing(3)
-        wallet = QLabel(f"{entry.address[:7]}…{entry.address[-5:]}", objectName="wallet")
+        wallet = styled_label("wallet", f"{entry.address[:7]}…{entry.address[-5:]}")
         wallet.setToolTip(entry.address)
         identity.addWidget(wallet)
-        identity.addWidget(QLabel(entry.network, objectName="caption"))
-        grid.addLayout(identity, row, 1, Qt.AlignVCenter)
+        identity.addWidget(styled_label("caption", entry.network))
+        grid.addLayout(identity, row, 1, Qt.AlignmentFlag.AlignVCenter)
         grid.addWidget(QLabel(RESULTS[entry.status]), row, 2)
 
         risk = QLabel(str(entry.score) if entry.score is not None else "—")
@@ -144,10 +148,10 @@ class HistoryPage(QScrollArea):
             f"color: {color}; background: {background}; font-weight: 600;"
             "border-radius: 12px; padding: 4px 11px;"
         )
-        grid.addWidget(risk, row, 3, Qt.AlignLeft | Qt.AlignVCenter)
+        grid.addWidget(risk, row, 3, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         if entry.status != "failed":
             view = QPushButton("View")
-            view.setCursor(Qt.PointingHandCursor)
+            view.setCursor(Qt.CursorShape.PointingHandCursor)
             view.clicked.connect(lambda: self.open_report(entry))
             grid.addWidget(view, row, 4)
 

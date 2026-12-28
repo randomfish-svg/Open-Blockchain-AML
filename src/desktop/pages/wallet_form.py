@@ -1,5 +1,5 @@
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QStandardItemModel
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QComboBox, QListView
 
@@ -55,12 +55,14 @@ STYLE = """
 
 class NetworkPicker(QComboBox):
     def __init__(self, *, include_local: bool = False):
-        super().__init__(objectName="networkPicker")
+        super().__init__()
+        self.setObjectName("networkPicker")
         self.setAccessibleName("Network")
-        self.setCursor(Qt.PointingHandCursor)
-        self.setView(QListView())
-        self.view().setUniformItemSizes(True)
-        self.view().setVerticalScrollMode(QListView.ScrollPerPixel)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        view = QListView()
+        view.setUniformItemSizes(True)
+        view.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.setView(view)
         self.setIconSize(QSize(22, 22))
         self.setMinimumWidth(224)
         self.setFixedHeight(46)
@@ -73,8 +75,11 @@ class NetworkPicker(QComboBox):
             self.addItem(QIcon(SvgIconEngine(renderer, circular=True)), name)
 
     def set_available_networks(self, networks: tuple[str, ...]) -> None:
+        model = self.model()
+        assert isinstance(model, QStandardItemModel)
         for index in range(self.count()):
-            item = self.model().item(index)
+            item = model.item(index)
+            assert item is not None
             enabled = not networks or item.text() in networks
             item.setEnabled(enabled)
             item.setSelectable(enabled)

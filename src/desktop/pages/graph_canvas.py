@@ -58,7 +58,7 @@ class GraphCanvas(QWidget):
         self.branch_flows: dict[NodeKey, dict[int, Share]] = {}
         self.branch_parents: dict[NodeKey, str] = {}
         self.links: dict[tuple[NodeKey, NodeKey], Share] = {}
-        self.hubs = {ROOT}
+        self.hubs: set[NodeKey] = {ROOT}
         self.center = QPointF()
         self.transform = QTransform()
         self.listed = False
@@ -106,8 +106,8 @@ class GraphCanvas(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         with QPainter(self) as painter:
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(QColor("#e6e9f4"), 1.8, Qt.SolidLine, Qt.RoundCap))
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#e6e9f4"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             for x in range(8, self.width(), 18):
                 for y in range(8, self.height(), 18):
                     painter.drawPoint(x, y)
@@ -178,7 +178,7 @@ class GraphCanvas(QWidget):
         for rect, entity in exchanges:
             size = round(rect.height()) - 4
             area = QRectF(rect.left() + 20, rect.top() + 2, size, size)
-            painter.fillRect(area, Qt.white)
+            painter.fillRect(area, Qt.GlobalColor.white)
             exchange_icon(entity).paint(painter, area.toRect())
 
     def draw_link(
@@ -218,14 +218,14 @@ class GraphCanvas(QWidget):
         if share.amount:
             painter.setPen(QPen(stroke, 1.5 + 2 * share.amount / share.total))
         else:
-            painter.setPen(QPen(stroke, 1.5, Qt.DashLine))
-        painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(stroke, 1.5, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
         tip = end if outgoing else start
         base = tip + direction * (-8 if outgoing else 8)
         offset = QPointF(-direction.y(), direction.x()) * 4
-        painter.setPen(Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
         painter.drawPolygon(QPolygonF([tip, base - offset, base + offset]))
 
@@ -241,7 +241,7 @@ class GraphCanvas(QWidget):
             icon = exchange_icon(entity)
             icon.paint(painter, round(rect.left() + 9), round(rect.center().y() - 10), 20, 20)
         else:
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
             painter.drawEllipse(QPointF(rect.left() + 15, rect.center().y()), 5, 5)
         painter.setPen(QColor("#242a40"))
@@ -250,9 +250,9 @@ class GraphCanvas(QWidget):
         flows = self.branch_flows.get(key)
         if not flows and share.possible_count and not share.amount:
             width = int(text.width() - 54)
-            address = painter.fontMetrics().elidedText(address, Qt.ElideMiddle, width)
+            address = painter.fontMetrics().elidedText(address, Qt.TextElideMode.ElideMiddle, width)
             if rect.height() >= 48:
-                painter.drawText(text.adjusted(0, 1, -54, -20), Qt.AlignVCenter, address)
+                painter.drawText(text.adjusted(0, 1, -54, -20), Qt.AlignmentFlag.AlignVCenter, address)
                 painter.setPen(QColor("#846027"))
                 label = self.participant_labels.get(share.address)
                 name = exchange_name(label.entity) if label else "Unlabeled"
@@ -261,28 +261,28 @@ class GraphCanvas(QWidget):
                     painter.setPen(QColor("#c52e49"))
                 elif share.sources:
                     name = f"Review · {share.sources}"
-                name = painter.fontMetrics().elidedText(name, Qt.ElideRight, width)
-                painter.drawText(text.adjusted(0, 20, -54, -2), Qt.AlignVCenter, name)
+                name = painter.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, width)
+                painter.drawText(text.adjusted(0, 20, -54, -2), Qt.AlignmentFlag.AlignVCenter, name)
             else:
-                painter.drawText(text.adjusted(0, 0, -54, 0), Qt.AlignVCenter, address)
+                painter.drawText(text.adjusted(0, 0, -54, 0), Qt.AlignmentFlag.AlignVCenter, address)
             badge = QRectF(rect.right() - 60, rect.center().y() - 13, 54, 26)
-            painter.setPen(Qt.NoPen)
+            painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor("#fff2da"))
             painter.drawRoundedRect(badge, 7, 7)
             painter.setPen(QColor("#915300"))
-            painter.drawText(badge, Qt.AlignCenter, share.graph_label + " ›")
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, share.graph_label + " ›")
             return
         if rect.width() < 196 or share.sources:
-            painter.drawText(text.adjusted(0, 3, 0, -23), Qt.AlignVCenter, address)
+            painter.drawText(text.adjusted(0, 3, 0, -23), Qt.AlignmentFlag.AlignVCenter, address)
             text.adjust(0, 21, 0, -3)
             painter.setPen(QColor("#c52e49" if share.sources else "#535b71"))
             width = int(text.width()) - painter.fontMetrics().horizontalAdvance(share.graph_label) - 6
-            source = painter.fontMetrics().elidedText(share.sources, Qt.ElideRight, max(0, width))
-            painter.drawText(text, Qt.AlignVCenter, source)
+            source = painter.fontMetrics().elidedText(share.sources, Qt.TextElideMode.ElideRight, max(0, width))
+            painter.drawText(text, Qt.AlignmentFlag.AlignVCenter, source)
         else:
-            painter.drawText(text, Qt.AlignVCenter, address)
+            painter.drawText(text, Qt.AlignmentFlag.AlignVCenter, address)
         if not flows:
-            painter.drawText(text, Qt.AlignRight | Qt.AlignVCenter, share.graph_label)
+            painter.drawText(text, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, share.graph_label)
             return
 
         painter.save()
@@ -299,7 +299,7 @@ class GraphCanvas(QWidget):
             if not flow.amount:
                 painter.setPen(QColor("#915300"))
                 value += " ›"
-            painter.drawText(line, Qt.AlignRight | Qt.AlignVCenter, f"{direction}  {value}")
+            painter.drawText(line, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{direction}  {value}")
         painter.restore()
 
     def draw_wallet(self, painter: QPainter) -> None:
@@ -310,14 +310,14 @@ class GraphCanvas(QWidget):
         self.wallet.paint(painter, int(center.x()) - 14, int(center.y()) - 14, 28, 28)
         entity = self.exchanges.get(self.address)
         label = self.wallet_label_rect()
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(Qt.white)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(Qt.GlobalColor.white)
         painter.drawRoundedRect(label, 6, 6)
         if entity:
             exchange_icon(entity).paint(painter, round(label.left() + 6), round(label.top() + 2), 18, 18)
             label.adjust(24, 0, 0, 0)
         painter.setPen(QColor("#c52e49" if self.listed else "#5535d7"))
-        painter.drawText(label, Qt.AlignCenter, short_address(self.address))
+        painter.drawText(label, Qt.AlignmentFlag.AlignCenter, short_address(self.address))
 
     def transaction_target(
         self, key: NodeKey, position: QPointF,
@@ -346,7 +346,7 @@ class GraphCanvas(QWidget):
         for key, rect in self.targets.items():
             if rect.contains(event.position()):
                 address, side = key
-                self.setCursor(Qt.PointingHandCursor)
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
                 label = self.participant_labels.get(address)
                 entity = label.entity if label else self.exchanges.get(address)
                 tip = f"{exchange_name(entity)}\n{address}" if entity else address
@@ -371,7 +371,7 @@ class GraphCanvas(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         for key, rect in self.targets.items():
-            if event.button() == Qt.LeftButton and rect.contains(event.position()):
+            if event.button() == Qt.MouseButton.LeftButton and rect.contains(event.position()):
                 target = self.transaction_target(key, event.position())
                 if target:
                     QToolTip.hideText()

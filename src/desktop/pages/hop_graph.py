@@ -19,16 +19,17 @@ class HopGraph(QFrame):
     recheck_requested = Signal(int, str)
 
     def __init__(self, canvas: GraphCanvas | None = None, *, page_size: int | None = None):
-        super().__init__(objectName="card")
+        super().__init__()
+        self.setObjectName("card")
         self.page_size = page_size
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 16)
+        self.content_layout = QVBoxLayout(self)
+        self.content_layout.setContentsMargins(22, 18, 22, 16)
         self.title = QLabel()
-        self.title.setTextFormat(Qt.PlainText)
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setStyleSheet(TITLE)
         self.header = QHBoxLayout()
         self.header.addWidget(self.title)
-        layout.addLayout(self.header)
+        self.content_layout.addLayout(self.header)
         self.details = QPushButton(self)
         self.details.setStyleSheet("""
             QPushButton { background: #f0edff; color: #6745ed; padding: 5px 10px; font-size: 13px; }
@@ -52,9 +53,9 @@ class HopGraph(QFrame):
             "color: #535b71; font-size: 13px; background: #f7f8fc; padding: 9px; border-radius: 8px;"
         )
         self.legend.hide()
-        layout.addWidget(self.legend)
+        self.content_layout.addWidget(self.legend)
         controls = QHBoxLayout()
-        layout.addLayout(controls)
+        self.content_layout.addLayout(controls)
         self.controls = []
         steps = ((-1, "‹"), (1, "›")) if page_size is not None else ()
         for side in range(2):
@@ -83,7 +84,7 @@ class HopGraph(QFrame):
             self.canvas.transaction_requested.connect(
                 lambda parent, side, peer: self.open_transactions(side, peer)
             )
-        layout.addWidget(self.canvas, 1)
+        self.content_layout.addWidget(self.canvas, 1)
 
     def set_report(self, report: WalletReport) -> None:
         self.report = report
@@ -96,15 +97,15 @@ class HopGraph(QFrame):
     def open_transactions(self, side: int | None = None, peer: str = "") -> None:
         if not self.report.shared_transactions:
             prompt = QMessageBox(self)
-            prompt.setAttribute(Qt.WA_DeleteOnClose)
+            prompt.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             prompt.setWindowTitle("Transaction details")
             prompt.setText("This saved check contains transaction counts only.")
             prompt.setInformativeText(
                 "Run a new check to load the latest transactions for this address. "
                 "The original report will stay in History."
             )
-            retry = prompt.addButton("Run a new check", QMessageBox.AcceptRole)
-            prompt.addButton(QMessageBox.Cancel)
+            retry = prompt.addButton("Run a new check", QMessageBox.ButtonRole.AcceptRole)
+            prompt.addButton(QMessageBox.StandardButton.Cancel)
             retry.clicked.connect(lambda: self.recheck_requested.emit(side, peer))
             prompt.open()
             return
@@ -155,6 +156,8 @@ class HopGraph(QFrame):
         self.change_page(0, 0)
 
     def change_page(self, side: int, step: int) -> None:
+        if self.page_size is None:
+            return
         self.starts[side] += step * self.page_size
         visible = []
         for index, items in enumerate(self.flows):

@@ -12,12 +12,14 @@ from PySide6.QtWidgets import (
 
 from ..services.label_sync import LabelStatus
 from . import ASSETS
+from .widgets import styled_label
 
 
 class LabelSetup(QWidget):
     def __init__(self):
-        super().__init__(objectName="labelSetup")
-        self.setAttribute(Qt.WA_StyledBackground)
+        super().__init__()
+        self.setObjectName("labelSetup")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet("""
             #labelSetup { background: #f7f8fc; }
             #panel { background: white; border: 1px solid #e4e6ee; border-radius: 20px; }
@@ -33,27 +35,30 @@ class LabelSetup(QWidget):
             QPushButton:hover { background: #5938da; }
         """)
         layout = QVBoxLayout(self)
-        panel = QFrame(objectName="panel")
+        panel = QFrame()
+        panel.setObjectName("panel")
         panel.setFixedWidth(480)
-        layout.addWidget(panel, alignment=Qt.AlignCenter)
+        layout.addWidget(panel, alignment=Qt.AlignmentFlag.AlignCenter)
         content = QVBoxLayout(panel)
         content.setContentsMargins(36, 36, 36, 36)
         content.setSpacing(16)
-        icon = QLabel(objectName="icon", alignment=Qt.AlignCenter)
+        icon = styled_label("icon")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon.setFixedSize(60, 60)
         icon.setPixmap(QIcon(str(ASSETS / "database.svg")).pixmap(32, 32))
         content.addWidget(icon)
-        self.heading = QLabel(objectName="heading")
+        self.heading = styled_label("heading")
         content.addWidget(self.heading)
         self.description = QLabel()
         self.description.setWordWrap(True)
-        self.description.setTextFormat(Qt.PlainText)
+        self.description.setTextFormat(Qt.TextFormat.PlainText)
         content.addWidget(self.description)
         content.addSpacing(6)
         row = QHBoxLayout()
-        self.stage = QLabel(objectName="stage")
+        self.stage = styled_label("stage")
         self.stage.setWordWrap(True)
-        self.percent = QLabel(objectName="percent", alignment=Qt.AlignRight | Qt.AlignVCenter)
+        self.percent = styled_label("percent")
+        self.percent.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.percent.setMinimumWidth(self.percent.fontMetrics().horizontalAdvance("100%") + 6)
         row.addWidget(self.stage, 1)
         row.addWidget(self.percent)
@@ -64,8 +69,8 @@ class LabelSetup(QWidget):
         self.progress.setFixedHeight(8)
         content.addWidget(self.progress)
         self.retry = QPushButton("Retry download")
-        self.retry.setCursor(Qt.PointingHandCursor)
-        content.addWidget(self.retry, alignment=Qt.AlignLeft)
+        self.retry.setCursor(Qt.CursorShape.PointingHandCursor)
+        content.addWidget(self.retry, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def show_status(self, status: LabelStatus) -> None:
         self.retry.setVisible(bool(status.error))
@@ -105,7 +110,7 @@ class LabelIndicator(QWidget):
         layout.addLayout(row)
         self.retry = QPushButton("Retry label update")
         self.retry.setFixedHeight(34)
-        self.retry.setCursor(Qt.PointingHandCursor)
+        self.retry.setCursor(Qt.CursorShape.PointingHandCursor)
         layout.addWidget(self.retry)
         self.hide()
 

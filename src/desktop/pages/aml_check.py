@@ -23,6 +23,7 @@ from ...services.first_hop import IndexerUnavailableError
 from ...services.history import CheckEntry
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
+from ..widgets import styled_label
 from .fund_flows import FundFlows
 from .hop_graph import HopGraph
 from .risk_score import RiskScoreCard, describe_risk
@@ -58,18 +59,20 @@ class AmlCheckPage(QScrollArea):
         self.setStyleSheet(STYLE)
         self.setWidgetResizable(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content = QWidget(objectName="content")
-        layout = QVBoxLayout(content)
-        layout.setSizeConstraint(QLayout.SetMinimumSize)
-        layout.setContentsMargins(32, 28, 32, 32)
-        layout.setSpacing(20)
-        layout.addWidget(QLabel("AML Check", objectName="title"))
+        content = QWidget()
+        content.setObjectName("content")
+        self.content_layout = QVBoxLayout(content)
+        self.content_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        self.content_layout.setContentsMargins(32, 28, 32, 32)
+        self.content_layout.setSpacing(20)
+        self.content_layout.addWidget(styled_label("title", "AML Check"))
 
-        self.form_card = QFrame(objectName="card")
-        layout.addWidget(self.form_card)
-        self.results = QBoxLayout(QBoxLayout.LeftToRight)
+        self.form_card = QFrame()
+        self.form_card.setObjectName("card")
+        self.content_layout.addWidget(self.form_card)
+        self.results = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.results.setSpacing(20)
-        layout.addLayout(self.results)
+        self.content_layout.addLayout(self.results)
         self.risk_card = RiskScoreCard()
         self.risk_card.hide()
         self.results.addWidget(self.risk_card)
@@ -83,8 +86,8 @@ class AmlCheckPage(QScrollArea):
         self.flows.details_requested.connect(self.graph.open_transactions)
         self.graph.recheck_requested.connect(self.recheck_transaction)
         self.requested_link = None
-        layout.addWidget(self.graph)
-        layout.addStretch(1)
+        self.content_layout.addWidget(self.graph)
+        self.content_layout.addStretch(1)
         panel = QVBoxLayout(self.form_card)
         panel.setContentsMargins(22, 0, 22, 21)
         panel.setSpacing(0)
@@ -92,28 +95,29 @@ class AmlCheckPage(QScrollArea):
         self.tabs = QTabBar()
         self.tabs.setExpanding(False)
         self.tabs.setDrawBase(False)
-        self.tabs.setCursor(Qt.PointingHandCursor)
+        self.tabs.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tabs.setIconSize(QSize(18, 18))
         self.inputs = QStackedWidget()
         self.inputs.setFixedHeight(46)
-        self.message = QLabel(objectName="message")
-        self.message.setTextFormat(Qt.PlainText)
-        self.message.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.message = styled_label("message")
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.message.setWordWrap(True)
         self.message.setContentsMargins(0, 14, 0, 0)
         self.message.hide()
 
-        for title, icon_name, field_name in (
-            ("Wallet Check", "wallet", "Wallet address"),
-            ("Transaction Check", "arrow-left-right", "Transaction hash"),
+        self.wallet_address = QLineEdit()
+        self.transaction_hash = QLineEdit()
+        for title, icon_name, field_name, field in (
+            ("Wallet Check", "wallet", "Wallet address", self.wallet_address),
+            ("Transaction Check", "arrow-left-right", "Transaction hash", self.transaction_hash),
         ):
             icon = QIcon(str(ASSETS / f"{icon_name}.svg"))
-            icon.addFile(str(ASSETS / f"{icon_name}-active.svg"), QSize(), QIcon.Normal, QIcon.On)
+            icon.addFile(str(ASSETS / f"{icon_name}-active.svg"), QSize(), QIcon.Mode.Normal, QIcon.State.On)
             self.tabs.addTab(icon, title)
-            field = QLineEdit()
             field.setAccessibleName(field_name)
             field.setPlaceholderText(f"Enter {field_name.lower()}")
-            field.addAction(QIcon(str(ASSETS / "search.svg")), QLineEdit.LeadingPosition)
+            field.addAction(QIcon(str(ASSETS / "search.svg")), QLineEdit.ActionPosition.LeadingPosition)
             field.setClearButtonEnabled(True)
             field.textChanged.connect(self.clear_result)
             field.returnPressed.connect(self.submit)
@@ -122,27 +126,28 @@ class AmlCheckPage(QScrollArea):
         self.tabs.currentChanged.connect(self.inputs.setCurrentIndex)
         self.tabs.currentChanged.connect(self.clear_result)
         panel.addWidget(self.tabs)
-        divider = QFrame(objectName="divider")
+        divider = QFrame()
+        divider.setObjectName("divider")
         divider.setFixedHeight(1)
         panel.addWidget(divider)
         panel.addSpacing(19)
 
         self.network_picker = NetworkPicker(include_local=True)
         self.network_picker.currentIndexChanged.connect(self.clear_result)
-        self.inputs.widget(0).textChanged.connect(self.update_networks)
+        self.wallet_address.textChanged.connect(self.update_networks)
         self.tabs.currentChanged.connect(self.update_networks)
 
         self.check = QPushButton(QIcon(str(ASSETS / "scan-line.svg")), "Check")
         self.check.setIconSize(QSize(20, 20))
         self.check.setFixedSize(144, 46)
-        self.check.setCursor(Qt.PointingHandCursor)
+        self.check.setCursor(Qt.CursorShape.PointingHandCursor)
         self.check.clicked.connect(self.submit)
 
         actions = QHBoxLayout()
         actions.setSpacing(12)
         actions.addWidget(self.network_picker)
         actions.addWidget(self.check)
-        self.form = QBoxLayout(QBoxLayout.LeftToRight)
+        self.form = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.form.setSpacing(12)
         self.form.addWidget(self.inputs, 1)
         self.form.addLayout(actions)
@@ -154,10 +159,10 @@ class AmlCheckPage(QScrollArea):
         identity.setSpacing(9)
         self.entity_icon = QLabel()
         self.entity_name = QLabel()
-        self.entity_name.setTextFormat(Qt.PlainText)
+        self.entity_name.setTextFormat(Qt.TextFormat.PlainText)
         self.entity_name.setStyleSheet("color: #242a40; font-size: 15px; font-weight: 600;")
         self.wallet_role = QLabel()
-        self.wallet_role.setTextFormat(Qt.PlainText)
+        self.wallet_role.setTextFormat(Qt.TextFormat.PlainText)
         self.wallet_role.setStyleSheet("""
             color: #5535d7; background: #f0edff; border-radius: 10px;
             font-size: 12px; font-weight: 600; padding: 4px 10px;
@@ -174,14 +179,14 @@ class AmlCheckPage(QScrollArea):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        direction = QBoxLayout.TopToBottom if event.size().width() < 700 else QBoxLayout.LeftToRight
+        direction = QBoxLayout.Direction.TopToBottom if event.size().width() < 700 else QBoxLayout.Direction.LeftToRight
         self.form.setDirection(direction)
         self.results.setDirection(
-            QBoxLayout.TopToBottom if event.size().width() < 875 else QBoxLayout.LeftToRight
+            QBoxLayout.Direction.TopToBottom if event.size().width() < 875 else QBoxLayout.Direction.LeftToRight
         )
 
     def update_networks(self) -> None:
-        address = self.inputs.currentWidget().text() if self.tabs.currentIndex() == 0 else ""
+        address = self.wallet_address.text() if self.tabs.currentIndex() == 0 else ""
         self.network_picker.set_available_networks(matching_networks(address))
 
     def clear_result(self) -> None:
@@ -201,7 +206,7 @@ class AmlCheckPage(QScrollArea):
         if not self.form_card.isEnabled():
             return
         self.clear_result()
-        field = self.inputs.currentWidget()
+        field = self.wallet_address if self.tabs.currentIndex() == 0 else self.transaction_hash
         if not field.text().strip():
             self.message.setText(f"Enter a {field.accessibleName().lower()}.")
             field.setFocus()
@@ -225,8 +230,8 @@ class AmlCheckPage(QScrollArea):
     def show_saved_report(self, entry: CheckEntry, report: WalletReport) -> None:
         self.clear_result()
         self.tabs.setCurrentIndex(0)
-        self.inputs.currentWidget().setText(entry.address)
-        index = self.network_picker.findText(entry.network, Qt.MatchFixedString)
+        self.wallet_address.setText(entry.address)
+        index = self.network_picker.findText(entry.network, Qt.MatchFlag.MatchFixedString)
         self.network_picker.setCurrentIndex(index)
         self.show_result(report, entry)
         self.verticalScrollBar().setValue(0)
@@ -284,5 +289,5 @@ class AmlCheckPage(QScrollArea):
         self.message.setText("\n".join(notes))
         self.message.setVisible(bool(notes))
         self.risk_card.show_score(saved.score if saved else result.score, scope)
-        self.widget().layout().activate()
+        self.content_layout.activate()
         self.ensureWidgetVisible(self.risk_card, 0, 16)
