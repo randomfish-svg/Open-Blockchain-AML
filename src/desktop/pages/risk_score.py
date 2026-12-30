@@ -37,6 +37,8 @@ def describe_counterparties(report: WalletReport) -> list[str]:
 def describe_risk(report: WalletReport, *, compact: bool = False) -> tuple[str, list[str]]:
     notes = []
     scope = "Wallet + first hop" if report.history_checked else "Direct check"
+    if report.nbctf_orders:
+        notes.append(f"NBCTF orders · {', '.join(report.nbctf_orders)} · Review only, no score impact")
     if report.labels_error:
         notes.append(report.labels_error)
     if report.direct_sources:

@@ -21,6 +21,7 @@ from ...sanctions import SanctionsUnavailableError
 from ...services.aml_check import analyze_wallet
 from ...services.first_hop import IndexerUnavailableError
 from ...services.history import CheckEntry
+from ...services.sanctions_sync import SanctionsSync
 from .. import ASSETS
 from ..exchanges import exchange_icon, exchange_name
 from ..widgets import styled_label
@@ -34,14 +35,17 @@ class WalletCheck(QObject):
     match_found = Signal()
     finished = Signal(object)
 
-    def __init__(self, address: str, network: str):
+    def __init__(self, address: str, network: str, limitations: tuple[str, ...] = ()):
         super().__init__()
         self.address = address
         self.network = network
+        self.limitations = limitations
 
     def run(self) -> None:
         try:
-            report = analyze_wallet(self.address, self.network, self.match_found.emit)
+            report = analyze_wallet(
+                self.address, self.network, self.match_found.emit, sanctions_limitations=self.limitations,
+            )
         except (InvalidWalletError, IndexerUnavailableError, SanctionsUnavailableError) as error:
             self.finished.emit("\n".join([str(error), *getattr(error, "__notes__", [])]))
         except Exception:
@@ -54,8 +58,9 @@ class WalletCheck(QObject):
 class AmlCheckPage(QScrollArea):
     check_finished = Signal()
 
-    def __init__(self):
+    def __init__(self, sanctions: SanctionsSync | None = None):
         super().__init__()
+        self.sanctions = sanctions
         self.setStyleSheet(STYLE)
         self.setWidgetResizable(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -212,10 +217,16 @@ class AmlCheckPage(QScrollArea):
             field.setFocus()
         elif self.tabs.currentIndex() == 1:
             self.message.setText("AML screening is not available yet.")
+        elif self.sanctions and not self.sanctions.ready:
+            if self.sanctions.failed:
+                self.message.setText("Could not load sanctions lists. Check your connection and the Sanctions tab.")
+            else:
+                self.message.setText("Downloading sanctions lists. Check progress in Sanctions and try again.")
         else:
             self.form_card.setEnabled(False)
             self.check.setText("Checking…")
-            task = WalletCheck(field.text(), self.network_picker.currentText())
+            limitations = self.sanctions.limitations() if self.sanctions else ()
+            task = WalletCheck(field.text(), self.network_picker.currentText(), limitations)
             task.match_found.connect(self.show_match)
             task.finished.connect(self.show_result)
             task.finished.connect(self.check_finished)

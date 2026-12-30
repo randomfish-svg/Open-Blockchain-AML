@@ -1,8 +1,9 @@
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QShowEvent
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QHideEvent, QIcon, QShowEvent
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QScrollArea, QWidget
 
 from ...services.sanctions import SanctionsList, get_sanctions_summary
+from ...services.sanctions_sync import ListStatus, SanctionsSync
 from .. import ASSETS
 from ..widgets import styled_label
 
@@ -40,7 +41,7 @@ def summary_card(title: str, value: str, icon_name: str) -> QFrame:
     return card
 
 
-def sanctions_table(lists: list[SanctionsList]) -> QFrame:
+def sanctions_table(lists: list[SanctionsList], updates: dict[str, ListStatus]) -> QFrame:
     table = QFrame()
     table.setObjectName("card")
     layout = QGridLayout(table)
@@ -50,7 +51,7 @@ def sanctions_table(lists: list[SanctionsList]) -> QFrame:
     layout.setColumnStretch(0, 2)
     layout.setColumnStretch(1, 1)
 
-    for column, title in enumerate(("Sanctions list", "Status", "Records")):
+    for column, title in enumerate(("Address source", "Status", "Records")):
         header = styled_label("caption", title)
         header.setFixedHeight(52)
         layout.addWidget(header, 0, column, Qt.AlignmentFlag.AlignRight if column == 2 else Qt.AlignmentFlag.AlignLeft)
@@ -66,8 +67,16 @@ def sanctions_table(lists: list[SanctionsList]) -> QFrame:
         name.setTextFormat(Qt.TextFormat.PlainText)
         name.setWordWrap(True)
         name.setMinimumHeight(64)
-        status = QLabel("Loaded" if item.records else "No records")
-        status.setObjectName("loaded" if item.records else "empty")
+        update = updates.get(item.source)
+        state = "Loaded" if item.records else "No records"
+        if update and update.syncing:
+            state = "Updating" if item.records else "Downloading"
+        elif update and update.error:
+            state = "Saved copy" if item.records else "Unavailable"
+        status = QLabel(state)
+        if update and update.error:
+            status.setToolTip(update.error)
+        status.setObjectName("loaded" if state == "Loaded" else "empty")
         layout.addWidget(name, row, 0)
         layout.addWidget(status, row, 1, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(QLabel(f"{item.records:,}"), row, 2, Qt.AlignmentFlag.AlignRight)
@@ -75,13 +84,30 @@ def sanctions_table(lists: list[SanctionsList]) -> QFrame:
 
 
 class SanctionsPage(QScrollArea):
-    def __init__(self):
+    def __init__(self, sanctions: SanctionsSync | None = None):
         super().__init__()
         self.setWidgetResizable(True)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setStyleSheet(STYLE)
+        self.sanctions = sanctions
+        self.updates: dict[str, ListStatus] = {}
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        self.refresh(force=True)
+        self.timer.start(1000)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def refresh(self, force: bool = False) -> None:
+        updates = self.sanctions.status.copy() if self.sanctions else {}
+        if not force and updates == self.updates:
+            return
+        self.updates = updates
         content = QWidget()
         content.setObjectName("content")
         layout = QGridLayout(content)
@@ -93,7 +119,7 @@ class SanctionsPage(QScrollArea):
         layout.addWidget(styled_label("title", "Sanctions"), 0, 0, 1, 2)
 
         try:
-            summary = get_sanctions_summary()
+            summary = get_sanctions_summary(self.sanctions.path) if self.sanctions else get_sanctions_summary()
         except RuntimeError as error:
             message = styled_label("error", f"{error} Check the file and reopen this tab.")
             message.setWordWrap(True)
@@ -101,8 +127,10 @@ class SanctionsPage(QScrollArea):
         else:
             loaded = f"{summary.loaded_lists} of {len(summary.lists)}"
             total = f"{summary.total_records:,}"
-            layout.addWidget(summary_card("Lists loaded", loaded, "list-checks.svg"), 1, 0)
+            layout.addWidget(summary_card("Sources loaded", loaded, "list-checks.svg"), 1, 0)
             layout.addWidget(summary_card("Total records", total, "database.svg"), 1, 1)
-            layout.addWidget(sanctions_table(summary.lists), 2, 0, 1, 2)
+            layout.addWidget(sanctions_table(summary.lists, updates), 2, 0, 1, 2)
 
+        position = self.verticalScrollBar().value()
         self.setWidget(content)
+        self.verticalScrollBar().setValue(position)

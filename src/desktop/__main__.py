@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..sanctions import storage
 from ..services.label_sync import LabelStatus, LabelSync
+from ..services.sanctions_sync import SanctionsSync
 from ..services.tokens import update_tokens
 from . import ASSETS
 from .data_updates import UpdateStatus
@@ -23,14 +25,6 @@ from .pages.graph_intelligence import GraphIntelligencePage
 from .pages.history import HistoryPage
 from .pages.sanctions import SanctionsPage
 from .pages.settings import SettingsPage
-
-TABS = (
-    ("AML Check", "shield-check", AmlCheckPage),
-    ("History", "history", HistoryPage),
-    ("Graph Intelligence", "waypoints", GraphIntelligencePage),
-    ("Sanctions", "shield-ban", SanctionsPage),
-    ("Settings", "settings", SettingsPage),
-)
 
 STYLE = """
     #workspace { background: #f7f8fc; }
@@ -53,7 +47,9 @@ STYLE = """
 """
 
 
-def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
+def create_sidebar(
+    pages: QStackedWidget, indicator: LabelIndicator, sanctions: SanctionsSync | None,
+) -> QWidget:
     sidebar = QWidget()
     sidebar.setObjectName("sidebar")
     sidebar.setFixedWidth(242)
@@ -77,8 +73,17 @@ def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
     brand.addWidget(name, 1)
     menu.addLayout(brand)
 
+    aml = AmlCheckPage(sanctions)
+    history = HistoryPage()
+    tabs = (
+        ("AML Check", "shield-check", aml),
+        ("Graph Intelligence", "waypoints", GraphIntelligencePage()),
+        ("History", "history", history),
+        ("Sanctions", "shield-ban", SanctionsPage(sanctions)),
+        ("Settings", "settings", SettingsPage()),
+    )
     navigation = QButtonGroup(sidebar)
-    for index, (title, icon_name, page_class) in enumerate(TABS):
+    for index, (title, icon_name, page) in enumerate(tabs):
         icon = QIcon(str(ASSETS / f"{icon_name}.svg"))
         icon.addFile(str(ASSETS / f"{icon_name}-active.svg"), QSize(), QIcon.Mode.Normal, QIcon.State.On)
         button = QPushButton(icon, title)
@@ -88,17 +93,14 @@ def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
         button.setCheckable(True)
         button.setChecked(index == 0)
         navigation.addButton(button, index)
-        if title == "Settings":
+        if isinstance(page, SettingsPage):
             menu.addStretch()
             menu.addWidget(indicator)
             menu.addWidget(UpdateStatus(sidebar, update_tokens, "Retry token update"))
         menu.addWidget(button)
-        pages.addWidget(page_class())
+        pages.addWidget(page)
 
     navigation.idClicked.connect(pages.setCurrentIndex)
-    aml = pages.findChild(AmlCheckPage)
-    history = pages.findChild(HistoryPage)
-    assert aml is not None and history is not None
 
     def open_report(entry, report):
         if not aml.form_card.isEnabled():
@@ -117,8 +119,9 @@ def create_sidebar(pages: QStackedWidget, indicator: LabelIndicator) -> QWidget:
 class DesktopWindow(QStackedWidget):
     labels_changed = Signal(object)
 
-    def __init__(self):
+    def __init__(self, sanctions: SanctionsSync | None = None):
         super().__init__()
+        self.sanctions = sanctions
         self.setWindowTitle("Open Blockchain AML")
         self.setWindowIcon(QIcon(str(ASSETS / "mark.svg")))
         self.resize(1200, 780)
@@ -149,7 +152,7 @@ class DesktopWindow(QStackedWidget):
             layout.setSpacing(0)
             pages = QStackedWidget()
             pages.setObjectName("workspace")
-            layout.addWidget(create_sidebar(pages, self.indicator))
+            layout.addWidget(create_sidebar(pages, self.indicator, self.sanctions))
             layout.addWidget(pages, 1)
         self.setCurrentWidget(self.workspace)
         self.indicator.show_status(status)
@@ -163,7 +166,10 @@ def main() -> int:
     font.setPixelSize(15)
     app.setFont(font)
 
-    window = DesktopWindow()
+    sanctions = SanctionsSync(storage.DATABASE_PATH)
+    app.aboutToQuit.connect(sanctions.stop)
+    sanctions.start()
+    window = DesktopWindow(sanctions)
     window.show()
     return app.exec()
 
