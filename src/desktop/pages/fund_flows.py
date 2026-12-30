@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.first_hop import AssetFlow, WalletReport
-from ...services.tokens import LIST_NAME, get_flow_assets
+from ...services.tokens import get_flow_assets
 from ..exchanges import exchange_name
 
 TITLE = "color: #191c2d; font-size: 18px; font-weight: 600;"
@@ -111,15 +111,15 @@ class AssetPicker(QComboBox):
 
         self.show_unlisted = QCheckBox()
         self.show_unlisted.setStyleSheet("color: #535b71; font-size: 13px;")
-        self.show_unlisted.setToolTip(
-            f"{LIST_NAME} matches tokens by network and contract. "
-            "Listing does not guarantee safety. Risk matches are always shown."
-        )
         self.show_unlisted.toggled.connect(self.toggle_unlisted)
 
     def set_report(self, report: WalletReport, network: str) -> None:
         self.report = report
         self.assets = get_flow_assets(report, network)
+        self.show_unlisted.setToolTip(
+            f"Tokens are matched by network and contract against {self.assets.list_name}. "
+            "Listing does not guarantee safety. Risk matches are always shown."
+        )
         count = len(self.assets.hidden)
         with QSignalBlocker(self.show_unlisted):
             self.show_unlisted.setChecked(False)
@@ -140,10 +140,9 @@ class AssetPicker(QComboBox):
         label = asset.symbol
         source = "Native asset"
         if asset.contract:
-            listed = asset.contract.lower() in self.assets.symbols
-            source = LIST_NAME
+            source = self.assets.list_name
             label += " · " + short_address(asset.contract)
-            if not listed:
+            if not self.assets.listed_symbol(asset.contract):
                 source = "Unlisted" if self.assets.symbols else "Unknown"
                 label = source + " · " + label
         if asset.has_match(self.report.matches.keys()):

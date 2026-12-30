@@ -1,22 +1,18 @@
 from collections.abc import Callable
 
-from ..blockchain.evm import EVM_NETWORKS
 from ..blockchain.evm.history import load_history
+from ..blockchain.tron import TRONGRID
+from ..blockchain.tron.history import load_tron_history
+from ..blockchain.tron.indexer import TronGrid
 from ..blockchain.utxo import UTXO_NETWORKS
 from ..blockchain.utxo.history import load_history as load_utxo_history
 from ..core.first_hop import WalletReport
 from ..core.utxo import UtxoAnalysis
-from ..core.wallet import InvalidWalletError, normalize_wallet
+from ..core.wallet import normalize_wallet
 from ..sanctions import SanctionsUnavailableError
 from ..sanctions.storage import load_sanctions
 from .indexers import get_indexer
 from .labels import LabelsUnavailableError, find_labels
-
-FIRST_HOP_CHAINS = {
-    **{chain: network.name for chain, network in EVM_NETWORKS.items()},
-    **{chain: network.name for chain, network in UTXO_NETWORKS.items()},
-}
-FIRST_HOP_NETWORKS = tuple(FIRST_HOP_CHAINS.values())
 
 
 class IndexerUnavailableError(RuntimeError):
@@ -25,8 +21,6 @@ class IndexerUnavailableError(RuntimeError):
 
 def explore_wallet(address: str, network: str) -> WalletReport:
     address, chain = normalize_wallet(address, network)
-    if chain not in FIRST_HOP_CHAINS:
-        raise InvalidWalletError("Select a network with first-hop data.")
     report = WalletReport(address)
     try:
         sanctions = load_sanctions(chain)
@@ -99,15 +93,22 @@ def load_first_hop(
         return
 
     try:
-        client = get_indexer(EVM_NETWORKS[chain].chain_id)
+        client = get_indexer(chain)
     except RuntimeError as error:
         raise IndexerUnavailableError(str(error)) from error
     report.history_checked = True
-    report.history_provider = client.network.provider
+    if isinstance(client, TronGrid):
+        history = load_tron_history(client, report.address)
+        report.history_provider = TRONGRID
+    else:
+        history = load_history(client, report.address)
+        report.history_provider = client.network.provider
     txids: set[str | None] = set()
     history_loaded = False
-    for transfers, warning in load_history(client, report.address):
+    partial_history = False
+    for transfers, warning in history:
         if warning:
+            partial_history = True
             report.limitations.append(warning)
         if transfers or not warning:
             history_loaded = True
@@ -117,5 +118,12 @@ def load_first_hop(
             if report.matches and on_match:
                 on_match()
                 on_match = None
+    if isinstance(client, TronGrid):
+        scope = "Confirmed direct TRX and USDT transfers only."
+        if not txids and not partial_history:
+            scope = "No confirmed direct TRX or USDT transfers found."
+        report.history_note = f"{scope} Internal transfers and other tokens are excluded."
+        if partial_history and not txids:
+            return
     if history_loaded and None not in txids:
         report.transaction_count = len(txids)

@@ -4,7 +4,6 @@ from ..core.first_hop import WalletReport
 from ..core.wallet import normalize_wallet
 from ..sanctions.storage import load_nbctf_orders, load_sanctions
 from .first_hop import (
-    FIRST_HOP_CHAINS,
     IndexerUnavailableError,
     add_first_hop_labels,
     load_first_hop,
@@ -47,7 +46,7 @@ def _screen_wallet(address: str, chain: str, on_match: Callable[[], None] | None
 
     if report.wallet_label and report.wallet_label.category == "exchange":
         report.exchanges[address] = report.wallet_label.entity
-    if report.direct_sources or chain not in FIRST_HOP_CHAINS:
+    if report.direct_sources:
         return report
 
     try:

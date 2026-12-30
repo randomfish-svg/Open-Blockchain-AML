@@ -54,11 +54,13 @@ app = FastAPI(
         "Set OPENAML_OPENSANCTIONS=0 to disable EU Official Journal, NBCTF and the SECO mirror. "
         "Commercial use of these feeds requires an OpenSanctions license (https://www.opensanctions.org/docs/bulk/). "
         "Checks require wallet labels and at least one sanctions list. See limitations for missing lists and failed updates. "
-        "\n\n### EVM transfer history\n"
+        "\n\n### Transfer history\n"
         "Set indexer keys in the server environment or copy `.env.example` to `.env` in the project root. "
         "Restart the API after changes. Non-empty environment variables take priority over `.env`, "
         "then saved desktop keys. Keep keys out of API requests.\n\n"
         f"{KEY_HELP}\n\n"
+        "TRON works without a key. TronGrid checks confirmed direct TRX and USDT transfers "
+        "in up to three requests. Internal transfers and other tokens are excluded. "
         "Bitcoin and Litecoin use "
         "public indexers without API keys. Litecoin Space returns up to 75 confirmed "
         "transactions per check. Private MWEB transfers are excluded."
@@ -115,7 +117,8 @@ class WalletResult(BaseModel):
         ge=0,
         description=(
             "Unique transactions analyzed in this check across both directions. "
-            "Counts confirmed Bitcoin and Litecoin transactions and EVM transactions with eligible transfers. "
+            "Counts confirmed Bitcoin and Litecoin transactions, confirmed direct TRX and USDT transfers "
+            "on TRON and EVM transactions with eligible transfers. "
             "Zero means no qualifying transactions were found. Null means history was skipped, "
             "unavailable or missing transaction IDs. See limitations for partial history."
         ),
@@ -181,7 +184,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
     except InvalidWalletError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except IndexerUnavailableError as error:
-        variable = NETWORK_KEY_VARIABLES[wallet.network]
+        variable = NETWORK_KEY_VARIABLES[wallet.network.lower()]
         raise HTTPException(
             status_code=503,
             detail=(

@@ -137,7 +137,7 @@ class AmlCheckPage(QScrollArea):
         panel.addWidget(divider)
         panel.addSpacing(19)
 
-        self.network_picker = NetworkPicker(include_local=True)
+        self.network_picker = NetworkPicker()
         self.network_picker.currentIndexChanged.connect(self.clear_result)
         self.wallet_address.textChanged.connect(self.update_networks)
         self.tabs.currentChanged.connect(self.update_networks)

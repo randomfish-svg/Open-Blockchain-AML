@@ -3,7 +3,7 @@ from PySide6.QtGui import QIcon, QStandardItemModel
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QComboBox, QListView
 
-from ...services.first_hop import FIRST_HOP_NETWORKS
+from ...core.wallet import WALLET_NETWORKS
 from .. import ASSETS
 from ..icons import SvgIconEngine
 
@@ -54,7 +54,7 @@ STYLE = """
 
 
 class NetworkPicker(QComboBox):
-    def __init__(self, *, include_local: bool = False):
+    def __init__(self):
         super().__init__()
         self.setObjectName("networkPicker")
         self.setAccessibleName("Network")
@@ -66,10 +66,7 @@ class NetworkPicker(QComboBox):
         self.setIconSize(QSize(22, 22))
         self.setMinimumWidth(224)
         self.setFixedHeight(46)
-        names = list(FIRST_HOP_NETWORKS)
-        if include_local:
-            names.insert(1, "TRON")
-        for name in names:
+        for name in WALLET_NETWORKS:
             filename = name.lower().replace(" ", "-") + ".svg"
             renderer = QSvgRenderer(str(ASSETS / "networks" / filename))
             self.addItem(QIcon(SvgIconEngine(renderer, circular=True)), name)

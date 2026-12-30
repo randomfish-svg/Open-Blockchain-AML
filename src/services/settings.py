@@ -1,6 +1,7 @@
 from contextvars import ContextVar
 
 from ..blockchain.evm import NETWORKS
+from ..blockchain.tron import TRONGRID
 from ..database import settings
 
 indexer_key_overrides: ContextVar[dict[str, str] | None] = ContextVar("indexer_key_overrides", default=None)
@@ -8,6 +9,8 @@ indexer_key_overrides: ContextVar[dict[str, str] | None] = ContextVar("indexer_k
 PROVIDER_NETWORKS: dict[str, list[str]] = {}
 for network in NETWORKS:
     PROVIDER_NETWORKS.setdefault(network.provider, []).append(network.name)
+PROVIDER_NETWORKS[TRONGRID] = ["TRON"]
+OPTIONAL_KEYS = {TRONGRID}
 
 
 def configured_providers() -> set[str]:
@@ -43,6 +46,6 @@ def get_api_key(provider: str) -> str:
             raise RuntimeError(f"Invalid {provider} API key format.")
         return api_key
     api_key = settings.read_api_key(provider)
-    if not api_key:
+    if not api_key and provider not in OPTIONAL_KEYS:
         raise RuntimeError(f"Add your {provider} API key in Settings.")
-    return api_key
+    return api_key or ""

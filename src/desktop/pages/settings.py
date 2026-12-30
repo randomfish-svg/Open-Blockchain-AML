@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...services.settings import (
+    OPTIONAL_KEYS,
     PROVIDER_NETWORKS,
     configured_providers,
     remove_api_key,
@@ -64,7 +65,10 @@ class ApiKeyCard(QFrame):
         header.addWidget(self.remove)
         layout.addLayout(header)
 
-        chains = styled_label("networks", " · ".join(networks).replace("-", "‑"))
+        description = " · ".join(networks).replace("-", "‑")
+        if provider in OPTIONAL_KEYS:
+            description += " · Optional key. Leave blank for public access with lower limits."
+        chains = styled_label("networks", description)
         chains.setWordWrap(True)
         layout.addWidget(chains)
         layout.addSpacing(6)

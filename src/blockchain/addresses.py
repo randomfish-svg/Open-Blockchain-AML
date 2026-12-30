@@ -1,5 +1,6 @@
 import re
 
+from .base58 import BTC_B58_ALPHABET, b58check_valid
 from .evm import EVM_NETWORKS
 
 RE_EVM = re.compile(r"(?<![A-Za-z0-9])0[xX][a-fA-F0-9]{40}(?![A-Za-z0-9])")
@@ -8,6 +9,10 @@ RE_BTC_BASE58 = re.compile(r"(?<![A-Za-z0-9])[13][1-9A-HJ-NP-Za-km-z]{25,34}(?![
 RE_LTC_BECH32 = re.compile(r"(?<![A-Za-z0-9])ltc1[0-9a-z]{20,}(?![A-Za-z0-9])", re.IGNORECASE)
 RE_LTC_BASE58 = re.compile(r"(?<![A-Za-z0-9])[LM][1-9A-HJ-NP-Za-km-z]{25,34}(?![A-Za-z0-9])")
 RE_TRON = re.compile(r"(?<![A-Za-z0-9])T[1-9A-HJ-NP-Za-km-z]{33}(?![A-Za-z0-9])")
+
+
+def is_tron_address(address: str) -> bool:
+    return RE_TRON.fullmatch(address) is not None and b58check_valid(address, BTC_B58_ALPHABET, prefix=b"\x41")
 
 
 def is_segwit_address(address: str, pattern: re.Pattern[str]) -> bool:

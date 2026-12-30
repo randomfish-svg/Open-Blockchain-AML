@@ -8,6 +8,7 @@ from urllib.request import urlopen
 
 from ..blockchain.addresses import RE_EVM
 from ..blockchain.evm import NETWORKS
+from ..blockchain.tron import USDT_CONTRACT
 from ..core.first_hop import AssetFlow, WalletReport
 from ..database import tokens
 
@@ -94,6 +95,12 @@ class FlowAssets:
     visible: list[AssetFlow]
     hidden: list[AssetFlow]
     symbols: dict[str, str]
+    list_name: str
+
+    def listed_symbol(self, contract: str) -> str | None:
+        if contract.startswith(("0x", "0X")):
+            contract = contract.lower()
+        return self.symbols.get(contract)
 
 
 def get_flow_assets(report: WalletReport, network: str) -> FlowAssets:
@@ -103,19 +110,23 @@ def get_flow_assets(report: WalletReport, network: str) -> FlowAssets:
     except (OSError, sqlite3.Error):
         symbols = {}
 
+    list_name = LIST_NAME
+    if network == "TRON":
+        symbols = {USDT_CONTRACT: "USDT"}
+        list_name = "Tether USD on TRON"
+
     risky_peers = report.matches.keys() | report.counterparty_labels.keys()
-    visible = []
-    hidden = []
+    assets = FlowAssets([], [], symbols, list_name)
     for asset in report.assets.values():
-        symbol = symbols.get(asset.contract.lower())
+        symbol = assets.listed_symbol(asset.contract)
         if symbol:
-            visible.append(replace(asset, symbol=symbol))
+            assets.visible.append(replace(asset, symbol=symbol))
         elif not asset.contract or asset.has_match(risky_peers):
-            visible.append(asset)
+            assets.visible.append(asset)
         else:
-            hidden.append(asset)
-    visible.sort(key=lambda a: (
+            assets.hidden.append(asset)
+    assets.visible.sort(key=lambda a: (
         not a.has_match(risky_peers), bool(a.contract), a.symbol.lower(), a.contract,
     ))
-    hidden.sort(key=lambda a: (a.symbol.lower(), a.contract))
-    return FlowAssets(visible, hidden, symbols)
+    assets.hidden.sort(key=lambda a: (a.symbol.lower(), a.contract))
+    return assets

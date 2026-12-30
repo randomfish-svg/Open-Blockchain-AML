@@ -1,4 +1,3 @@
-import hashlib
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -13,13 +12,10 @@ from ..blockchain.addresses import (
     RE_LTC_BECH32,
     RE_TRON,
     is_segwit_address,
+    is_tron_address,
     normalize_address,
 )
-
-BTC_B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-XRP_B58_ALPHABET = "rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz"
-BTC_B58_MAP = {ch: i for i, ch in enumerate(BTC_B58_ALPHABET)}
-XRP_B58_MAP = {ch: i for i, ch in enumerate(XRP_B58_ALPHABET)}
+from ..blockchain.base58 import BTC_B58_ALPHABET, XRP_B58_ALPHABET, b58check_valid
 
 RE_XRP_CLASSIC = re.compile(r"(?<![A-Za-z0-9])r[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{24,34}(?![A-Za-z0-9])")
 RE_XRP_XADDR = re.compile(r"(?<![A-Za-z0-9])X[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{40,}(?![A-Za-z0-9])")
@@ -58,38 +54,6 @@ def has_digit(value: str) -> bool:
     return any(ch.isdigit() for ch in value or "")
 
 
-def b58decode(value: str, alphabet: str) -> bytes | None:
-    value = (value or "").strip()
-    if not value:
-        return None
-
-    amap = BTC_B58_MAP if alphabet == BTC_B58_ALPHABET else XRP_B58_MAP
-    num = 0
-    for ch in value:
-        mapped = amap.get(ch)
-        if mapped is None:
-            return None
-        num = num * 58 + mapped
-
-    decoded = num.to_bytes((num.bit_length() + 7) // 8, "big") if num > 0 else b""
-    leading = 0
-    for ch in value:
-        if ch == alphabet[0]:
-            leading += 1
-        else:
-            break
-    return (b"\x00" * leading) + decoded
-
-
-def b58check_valid(value: str, alphabet: str) -> bool:
-    decoded = b58decode(value, alphabet)
-    if decoded is None or len(decoded) < 5:
-        return False
-    payload, checksum = decoded[:-4], decoded[-4:]
-    expected = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
-    return checksum == expected
-
-
 ADDRESS_PATTERNS = (
     ("evm", RE_EVM, None),
     ("tron", RE_TRON, BTC_B58_ALPHABET),
@@ -120,8 +84,10 @@ def find_addresses_in_text(
             address = match.group()
             if (alphabet or chain == "xrp") and not has_digit(address):
                 continue
-            if strict and alphabet and not b58check_valid(address, alphabet):
-                continue
+            if strict and alphabet:
+                valid = is_tron_address(address) if chain == "tron" else b58check_valid(address, alphabet)
+                if not valid:
+                    continue
             if strict and pattern in (RE_BTC_BECH32, RE_LTC_BECH32) and (
                 not is_segwit_address(address, pattern) or not address.lower().startswith(("bc1", "ltc1"))
             ):

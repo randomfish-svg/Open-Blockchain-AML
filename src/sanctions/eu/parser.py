@@ -2,12 +2,10 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from ...blockchain.addresses import normalize_address
+from ...blockchain.addresses import is_tron_address, normalize_address
 from ..common import (
-    BTC_B58_ALPHABET,
     ParseResult,
     SanctionAddress,
-    b58check_valid,
     find_addresses_in_text,
     norm_ws,
     stats_for_records,
@@ -25,7 +23,7 @@ WRAPPED_TRON = re.compile(r"\b(T[1-9A-HJ-NP-Za-km-z]{1,32})[ \t]*\r?\n[ \t]*([1-
 
 def restore_tron_address(match: re.Match[str]) -> str:
     address = match[1] + match[2]
-    if len(address) == 34 and b58check_valid(address, BTC_B58_ALPHABET):
+    if is_tron_address(address):
         return address
     return match[0]
 
