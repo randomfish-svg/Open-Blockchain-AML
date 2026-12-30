@@ -3,6 +3,15 @@ from dataclasses import dataclass, field
 
 from ..blockchain.utxo import UTXO_NETWORKS, UtxoNetwork
 
+SANCTION_TAGS = frozenset({
+    "ofac_sdn",
+    "uk_asset_freeze",
+    "eu_transaction_ban",
+    "un_sanctioned",
+    "ch_transaction_ban",
+    "ca_asset_freeze",
+})
+
 
 @dataclass(frozen=True)
 class WalletLabel:
@@ -108,6 +117,10 @@ class WalletReport:
     category_matches: dict[str, CategoryMatch] = field(default_factory=dict)
     tag_matches: dict[str, TagMatch] = field(default_factory=dict)
     transaction_count: int | None = None
+
+    @property
+    def is_sanctioned(self) -> bool:
+        return self.wallet_label is not None and not SANCTION_TAGS.isdisjoint(self.wallet_label.tags)
 
     @property
     def category_risk_score(self) -> int | None:

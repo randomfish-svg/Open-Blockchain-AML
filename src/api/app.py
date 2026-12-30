@@ -79,6 +79,12 @@ class WalletResult(BaseModel):
     )
     role: str | None
     tags: dict[str, int | None] = Field(description="Assigned entity tags and their default risk scores.")
+    is_sanctioned: bool = Field(
+        description=(
+            "The checked wallet's entity has a sanctions tag. False means no such tag was found, "
+            "including when the entity is unknown or labels are unavailable. See entity and labels_error."
+        ),
+    )
     sanctioned: bool = Field(description="The checked address appears on a loaded sanctions list.")
     direct_sources: list[str]
     first_hop_matches: dict[str, list[str]] = Field(description="Sanctions lists by counterparty address.")
@@ -179,6 +185,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
         category_risk_score=report.category_risk_score,
         role=label.role if label else None,
         tags=label.tags if label else {},
+        is_sanctioned=report.is_sanctioned,
         sanctioned=bool(report.direct_sources),
         direct_sources=sorted(report.direct_sources),
         first_hop_matches={peer: sorted(names) for peer, names in report.matches.items()},
