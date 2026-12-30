@@ -13,6 +13,8 @@ from ..services.aml_check import analyze_wallet
 from ..services.first_hop import IndexerUnavailableError
 from ..services.label_sync import LabelStatus, LabelSync
 from ..services.sanctions_sync import ListStatus, SanctionsSync
+from ..services.settings import indexer_key_overrides
+from .config import KEY_HELP, NETWORK_KEY_VARIABLES, load_indexer_keys
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -28,6 +30,7 @@ def log_label_status(status: LabelStatus) -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    application.state.indexer_keys = load_indexer_keys()
     labels = LabelSync(log_label_status)
     sanctions = SanctionsSync(storage.DATABASE_PATH)
     application.state.label_sync = labels
@@ -37,6 +40,7 @@ async def lifespan(application: FastAPI):
         sanctions.start()
         yield
     finally:
+        del application.state.indexer_keys
         await asyncio.gather(asyncio.to_thread(labels.stop), asyncio.to_thread(sanctions.stop))
 
 
@@ -50,7 +54,12 @@ app = FastAPI(
         "Set OPENAML_OPENSANCTIONS=0 to disable EU Official Journal, NBCTF and the SECO mirror. "
         "Commercial use of these feeds requires an OpenSanctions license (https://www.opensanctions.org/docs/bulk/). "
         "Checks require wallet labels and at least one sanctions list. See limitations for missing lists and failed updates. "
-        "EVM transfer history uses the indexer keys in Settings. Bitcoin and Litecoin use "
+        "\n\n### EVM transfer history\n"
+        "Set indexer keys in the server environment or copy `.env.example` to `.env` in the project root. "
+        "Restart the API after changes. Non-empty environment variables take priority over `.env`, "
+        "then saved desktop keys. Keep keys out of API requests.\n\n"
+        f"{KEY_HELP}\n\n"
+        "Bitcoin and Litecoin use "
         "public indexers without API keys. Litecoin Space returns up to 75 confirmed "
         "transactions per check. Private MWEB transfers are excluded."
     ),
@@ -166,16 +175,24 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
         raise HTTPException(
             503, "Sanctions lists are unavailable. Check /health for progress.", headers={"Retry-After": "5"},
         )
+    token = indexer_key_overrides.set(request.app.state.indexer_keys)
     try:
         report = analyze_wallet(wallet.address, wallet.network, sanctions_limitations=sanctions.limitations())
     except InvalidWalletError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except IndexerUnavailableError as error:
+        variable = NETWORK_KEY_VARIABLES[wallet.network]
         raise HTTPException(
-            status_code=503, detail="Check the indexer API key in desktop Settings and retry."
+            status_code=503,
+            detail=(
+                f"Check {variable} in the server environment or .env and restart the API, "
+                "or update the saved key in desktop Settings."
+            ),
         ) from error
     except SanctionsUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+    finally:
+        indexer_key_overrides.reset(token)
 
     label = report.wallet_label
     return WalletResult(

@@ -1,5 +1,9 @@
+from contextvars import ContextVar
+
 from ..blockchain.evm import NETWORKS
 from ..database import settings
+
+indexer_key_overrides: ContextVar[dict[str, str] | None] = ContextVar("indexer_key_overrides", default=None)
 
 PROVIDER_NETWORKS: dict[str, list[str]] = {}
 for network in NETWORKS:
@@ -10,11 +14,15 @@ def configured_providers() -> set[str]:
     return settings.configured_providers()
 
 
+def valid_api_key(api_key: str) -> bool:
+    return bool(api_key) and api_key.isascii() and all(c.isalnum() or c in "_-" for c in api_key)
+
+
 def save_api_key(provider: str, api_key: str) -> None:
     if provider not in PROVIDER_NETWORKS:
         raise ValueError("Select a supported indexer.")
     api_key = api_key.strip()
-    if not api_key or not api_key.isascii() or not all(c.isalnum() or c in "_-" for c in api_key):
+    if not valid_api_key(api_key):
         raise ValueError(f"Enter the {provider} API key only, without the URL or spaces.")
     settings.write_api_key(provider, api_key)
 
@@ -28,6 +36,12 @@ def remove_api_key(provider: str) -> None:
 def get_api_key(provider: str) -> str:
     if provider not in PROVIDER_NETWORKS:
         raise ValueError("Select a supported indexer.")
+    overrides = indexer_key_overrides.get()
+    if overrides and provider in overrides:
+        api_key = overrides[provider]
+        if not valid_api_key(api_key):
+            raise RuntimeError(f"Invalid {provider} API key format.")
+        return api_key
     api_key = settings.read_api_key(provider)
     if not api_key:
         raise RuntimeError(f"Add your {provider} API key in Settings.")
