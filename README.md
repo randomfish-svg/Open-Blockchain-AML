@@ -3,6 +3,7 @@
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> &nbsp; · &nbsp;
   <a href="#networks">Networks</a> &nbsp; · &nbsp;
+  <a href="#indexer-keys">Indexer keys</a> &nbsp; · &nbsp;
   <a href="#risk-scores">Risk scores</a> &nbsp; · &nbsp;
   <a href="#local-api">Local API</a> &nbsp; · &nbsp;
   <a href="https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases">Wallet labels</a>
@@ -27,19 +28,18 @@ source .venv/bin/activate
 
 On **Windows PowerShell**, replace the last two commands with `py -3.14 -m venv .venv` and `.\.venv\Scripts\Activate.ps1`.
 
-Choose [Desktop](#desktop) for the graphical app or [Local API](#local-api) for a server.
+Choose **[Desktop](#desktop)** for the graphical app or **[Local API](#local-api)** for a headless server. Each runs independently.
 
-Both modes download [signed wallet labels](https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases) on first launch. Allow about **9 GB of free space** for the current archive and database. Later launches use the installed labels while checking for updates in the background.
+On first launch, both modes automatically download [signed wallet labels](https://github.com/randomfish-svg/Open-Blockchain-AML-Data/releases) and sanctions lists. Allow about **9 GB of free space** for the current archive and database. Later launches use the installed labels while checking for updates in the background.
 
 ### Desktop
 
 ```bash
 python -m pip install -r src/desktop/requirements.txt
-python -m src.sanctions ofac --download
 python -m src.desktop
 ```
 
-For desktop-only use, repeat the import command to refresh OFAC. Replace `ofac` with `eu` or `uk` to add another list. If the local API already manages these lists in the same project directory, skip the import.
+Wait for the wallet labels to finish downloading. Open **Sanctions** to see which lists are ready. For the example below, wait for **OFAC SDN** to load.
 
 **Try a check without an API key.** In **AML Check → Wallet Check**, select **Ethereum**, paste the example address below and click **Check**.
 
@@ -51,14 +51,39 @@ If the address appears in your OFAC snapshot, the result is **Direct sanctions �
 
 ## Networks
 
-| Network | Transfer history | Setup |
+| Network | Transfer history | Indexer key |
 | --- | --- | --- |
-| Bitcoin | Blockchain.info and Blockstream Esplora | No key required |
-| Ethereum, Polygon, Arbitrum One | Etherscan | Add a key in **Settings** |
-| Base, Optimism, BNB Smart Chain, Avalanche C-Chain | Alchemy | Add a key in **Settings** |
-| TRON | Direct address checks only | No key required |
+| Bitcoin | Blockchain.info with Blockstream Esplora as a fallback | None |
+| Litecoin | Litecoin Space, up to 75 confirmed transactions | None |
+| TRON | TronGrid, confirmed direct TRX and USDT transfers | Optional |
+| TON | TON Center, finalized TON and USDT transfers | Optional |
+| Ethereum, Polygon, Arbitrum One | Etherscan | Required for history |
+| Base, Optimism, BNB Smart Chain, Avalanche C-Chain | Alchemy | Required for history |
+
+Bitcoin and Litecoin checks cover confirmed transactions only. Private Litecoin MWEB transfers are outside the scope of the check. TRON excludes internal transfers. TON accepts friendly and raw mainnet addresses and reads up to three pages of 1,000 actions each.
 
 Checks and reports are stored locally in SQLite. When you request transfer history, the indexer receives the wallet address. In **Graph Intelligence**, double-click a wallet to expand its connections. Drag nodes to rearrange the graph and scroll to zoom.
+
+## Indexer keys
+
+**Desktop** users can save keys in **Settings**. For the **local API**, set environment variables or copy [`.env.example`](.env.example) to `.env` in the project root. If you already have a `.env` file, edit it in place. Fill in only the keys you need, then restart the API.
+
+| Variable | Provider |
+| --- | --- |
+| `OPENAML_ETHERSCAN_API_KEY` | Etherscan |
+| `OPENAML_ALCHEMY_API_KEY` | Alchemy |
+| `OPENAML_TRONGRID_API_KEY` | TronGrid (optional) |
+| `OPENAML_TONCENTER_API_KEY` | TON Center (optional) |
+
+The API uses the first non-empty key it finds for each provider, checking the process environment, then `.env`, then saved desktop settings. Keep `.env` private and leave keys out of wallet check requests.
+
+## Sanctions updates
+
+Both modes refresh lists every six hours while running. If a download fails, the app keeps the last saved list and retries in five minutes.
+
+Sources include OFAC SDN, the EU, the UK, Japan MOF, France, Switzerland SECO and the EU Official Journal. Israeli NBCTF orders appear for review only and do not affect the score.
+
+By default, the EU Official Journal, NBCTF and the SECO mirror use OpenSanctions feeds. Review the [feed usage terms](https://www.opensanctions.org/docs/bulk/) before deployment. To disable these downloads, set `OPENAML_OPENSANCTIONS=0` in the **process environment** before starting either mode. SECO then downloads directly from the Swiss source.
 
 ## Risk scores
 
@@ -71,7 +96,7 @@ The highest applicable sanctions, category or tag score wins. The **first hop** 
 | **0** | No scored match in the data checked. This does not guarantee safety. |
 | **Incomplete** | Missing data prevented a conclusion. The API returns `null` if no positive signal was found. |
 
-A positive score can coexist with partial history. Review the limitations in the report. For Bitcoin, a shared transaction alone does not establish a payment between two addresses. Click the transaction count on a dashed link to inspect its inputs and outputs.
+A positive score can coexist with partial history. Review the limitations in the report. For Bitcoin and Litecoin, a shared transaction alone does not establish a payment between two addresses. Click the transaction count on a dashed link to inspect its inputs and outputs.
 
 ## Local API
 
@@ -84,7 +109,7 @@ python -m src.api
 
 For later launches, activate the environment and run `python -m src.api`. The API shares settings and check history with the desktop app in the same project directory. It listens on `127.0.0.1:8000` without authentication. Keep it on localhost.
 
-The server downloads missing OFAC, EU and UK lists at startup and refreshes each list every six hours while running. If an update fails, it keeps the last saved list and retries in five minutes.
+For networks that require a key, see [Indexer keys](#indexer-keys).
 
 **Check readiness** from a second terminal on the same machine.
 
@@ -96,7 +121,7 @@ During initial setup, `/health` and wallet checks return `503` until wallet labe
 
 If the label download fails, check `labels.error`, resolve the issue and run `curl -X POST http://127.0.0.1:8000/api/v1/labels/retry`.
 
-**Run a wallet check** in [Swagger UI](http://127.0.0.1:8000/docs) or with curl. For client integration, use the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
+**Run a wallet check** in [Swagger UI](http://127.0.0.1:8000/docs) or use the Bash example below. For client integration, use the [OpenAPI schema](http://127.0.0.1:8000/openapi.json).
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/wallet/check \
@@ -106,7 +131,19 @@ curl -X POST http://127.0.0.1:8000/api/v1/wallet/check \
 
 If OFAC lists the example address, expect `risk_score: 100` and `OFAC` in `direct_sources`. This direct match skips the transfer lookup. Other Ethereum checks may require an Etherscan key for transfer history.
 
-Read `direct_risk_score` and `first_hop_risk_score` alongside the final `risk_score`. Check `direct_sources`, `limitations` and `labels_error` for context.
+### Reading the response
+
+| Field | Meaning |
+| --- | --- |
+| `risk_score` | Highest score found across the wallet and its first hop. See [Risk scores](#risk-scores). |
+| `direct_risk_score`, `first_hop_risk_score` | Scores for the wallet itself and its direct counterparties, respectively. |
+| `direct_sources`, `first_hop_matches` | Sanctions lists matching the wallet or its counterparties. |
+| `transaction_count` | Unique qualifying transactions analyzed in this check. On TON, multiple transfers in one trace count once. |
+| `history_provider`, `history_note` | Where the history came from and which transfers the check covers. |
+| `sanctions_note` | Indicates when the loaded lists contain no TON addresses. This alone does not make the score incomplete. |
+| `limitations`, `labels_error` | Missing data, partial history or label lookup errors that affect the result. |
+
+A `transaction_count` of `0` means the check found no qualifying transactions. It does not prove the address has never been used. A count of `null` means the lookup was skipped, history was unavailable or transaction IDs were missing.
 
 ---
 
