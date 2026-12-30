@@ -1,9 +1,13 @@
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ...blockchain.addresses import normalize_address
 from ..common import (
+    BTC_B58_ALPHABET,
+    ParseResult,
     SanctionAddress,
+    b58check_valid,
     find_addresses_in_text,
     norm_ws,
     stats_for_records,
@@ -16,11 +20,19 @@ EU_REF_TAGS = {"euReferenceNumber", "EUReferenceNumber", "eu_reference_number", 
 LOGICAL_ID_TAGS = {"logicalId", "LogicalId", "logicalID", "logical_id", "entityId", "EntityId", "sanctionEntityId"}
 SUBJECT_TYPE_TAGS = {"subjectType", "SubjectType", "entityType", "EntityType", "type", "Type"}
 NAME_TAGS = {"name", "Name", "wholeName", "WholeName", "fullName", "FullName", "alias", "Alias", "nameAlias", "NameAlias"}
+WRAPPED_TRON = re.compile(r"\b(T[1-9A-HJ-NP-Za-km-z]{1,32})[ \t]*\r?\n[ \t]*([1-9A-HJ-NP-Za-km-z]{1,32})\b")
+
+
+def restore_tron_address(match: re.Match[str]) -> str:
+    address = match[1] + match[2]
+    if len(address) == 34 and b58check_valid(address, BTC_B58_ALPHABET):
+        return address
+    return match[0]
 
 
 def parse_eu_crypto_addresses(
     xml_path: str | Path, dedup: bool = True, strict: bool = False,
-) -> tuple[list[SanctionAddress], dict]:
+) -> ParseResult:
     seen: set[tuple[str, str]] = set()
     records: list[SanctionAddress] = []
     stats = {
@@ -73,7 +85,10 @@ def parse_eu_crypto_addresses(
 
         elif event == "end":
             if in_entity:
-                text = norm_ws(elem.text or "")
+                text = elem.text or ""
+                if tag == "remark" and "\n" in text:
+                    text = WRAPPED_TRON.sub(restore_tron_address, text)
+                text = norm_ws(text)
                 if text:
                     if tag in EU_REF_TAGS and eu_ref is None:
                         eu_ref = text
@@ -91,7 +106,7 @@ def parse_eu_crypto_addresses(
                 if blob.strip():
                     stats["entities_with_text"] += 1
 
-                matches = find_addresses_in_text(blob, strict=strict)
+                matches = find_addresses_in_text(blob, strict=strict, use_network_labels=True)
                 stats["raw_matches"] += len(matches)
                 if matches:
                     stats["entities_with_addresses"] += 1

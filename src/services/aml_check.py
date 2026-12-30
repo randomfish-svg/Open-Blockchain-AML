@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from ..core.first_hop import WalletReport
 from ..core.wallet import normalize_wallet
-from ..sanctions.storage import load_sanctions
+from ..sanctions.storage import load_nbctf_orders, load_sanctions
 from .first_hop import (
     FIRST_HOP_CHAINS,
     IndexerUnavailableError,
@@ -39,6 +39,7 @@ def analyze_wallet(
 def _screen_wallet(address: str, chain: str, on_match: Callable[[], None] | None) -> WalletReport:
     sanctions = load_sanctions(chain)
     report = WalletReport(address, direct_sources=sanctions.get(address, set()))
+    report.nbctf_orders = load_nbctf_orders(chain, address)
     try:
         report.wallet_label = find_labels(chain, {address}).get(address)
     except LabelsUnavailableError as error:

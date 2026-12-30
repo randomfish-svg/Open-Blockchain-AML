@@ -19,12 +19,13 @@ def save_check(address: str, network: str, report: WalletReport | None) -> None:
         insert_check(address, network, None, "failed", None)
         return
 
-    snapshot = {
+    snapshot: dict[str, object] = {
         "direct_sources": sorted(report.direct_sources),
         "history_checked": report.history_checked,
         "history_provider": report.history_provider,
         "history_note": report.history_note,
         "transaction_count": report.transaction_count,
+        "nbctf_orders": report.nbctf_orders,
         "matches": {peer: sorted(sources) for peer, sources in report.matches.items()},
         "category_matches": {peer: asdict(match) for peer, match in report.category_matches.items()},
         "tag_matches": {peer: asdict(match) for peer, match in report.tag_matches.items()},
@@ -60,6 +61,7 @@ def get_report(entry: CheckEntry) -> WalletReport:
             history_provider=data.get("history_provider", "Etherscan" if data["history_checked"] else ""),
             history_note=data.get("history_note", ""),
             transaction_count=data.get("transaction_count"),
+            nbctf_orders=data.get("nbctf_orders", []),
             shared_transactions=[
                 UtxoTransaction(txid, dict(inputs), dict(outputs))
                 for txid, inputs, outputs in data.get("shared_transactions", [])

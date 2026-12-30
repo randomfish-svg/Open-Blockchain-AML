@@ -10,7 +10,7 @@ from ...blockchain.addresses import (
     RE_TRON,
     normalize_address,
 )
-from ..common import SanctionAddress, stats_for_records, strip_ns
+from ..common import ParseResult, SanctionAddress, stats_for_records, strip_ns
 
 OFAC_SDN_ADVANCED_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML"
 MARKER_PREFIXES = ("Digital Currency Address", "Virtual Currency Address")
@@ -50,7 +50,7 @@ def parse_ofac_crypto_addresses(
     evm_mode: str = "evm",
     dedup: bool = True,
     keep_unknown: bool = True,
-) -> tuple[list[SanctionAddress], dict]:
+) -> ParseResult:
     feature_type_by_id: dict[str, str] = {}
     pending_features: dict[str, list[tuple[str | None, str | None, list[str]]]] = defaultdict(list)
     seen: set[tuple[str, str]] = set()

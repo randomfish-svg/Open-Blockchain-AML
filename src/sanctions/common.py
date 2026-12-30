@@ -1,7 +1,9 @@
 import hashlib
 import re
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from ..blockchain.addresses import (
     RE_BTC_BASE58,
@@ -10,6 +12,8 @@ from ..blockchain.addresses import (
     RE_LTC_BASE58,
     RE_LTC_BECH32,
     RE_TRON,
+    is_segwit_address,
+    normalize_address,
 )
 
 BTC_B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -36,7 +40,10 @@ class SanctionAddress:
     severity: int
     confidence: int
     source_ref: str
-    evidence: dict
+    evidence: dict[str, Any]
+
+
+type ParseResult = tuple[list[SanctionAddress], dict[str, object]]
 
 
 def strip_ns(tag: str) -> str:
@@ -101,7 +108,9 @@ ADDRESS_PATTERNS = (
 )
 
 
-def find_addresses_in_text(text: str, strict: bool) -> list[tuple[str, str]]:
+def find_addresses_in_text(
+    text: str, strict: bool, *, use_network_labels: bool = False,
+) -> list[tuple[str, str]]:
     if not text:
         return []
 
@@ -113,12 +122,35 @@ def find_addresses_in_text(text: str, strict: bool) -> list[tuple[str, str]]:
                 continue
             if strict and alphabet and not b58check_valid(address, alphabet):
                 continue
-            addresses.append((chain, address))
+            if strict and pattern in (RE_BTC_BECH32, RE_LTC_BECH32) and (
+                not is_segwit_address(address, pattern) or not address.lower().startswith(("bc1", "ltc1"))
+            ):
+                continue
+            network = chain
+            if use_network_labels and chain == "evm":
+                prefix = text[max(0, match.start() - 12):match.start()].rstrip().upper()
+                if prefix.endswith("BSC:"):
+                    network = "bsc"
+                elif prefix.endswith("ETH:"):
+                    network = "eth"
+            addresses.append((network, address))
     return addresses
 
 
-def stats_for_records(records: list[SanctionAddress], extra: dict | None = None) -> dict:
+def stats_for_records(
+    records: list[SanctionAddress], extra: Mapping[str, object] | None = None,
+) -> dict[str, object]:
     stats = dict(extra or {})
     stats["written"] = len(records)
     stats["chain_counts"] = dict(Counter(record.chain for record in records))
     return stats
+
+
+def listed_addresses(text: str, source: str, reference: str) -> list[SanctionAddress]:
+    return [
+        SanctionAddress(
+            chain, normalize_address(address, chain), source, "SANCTION", 100, 100,
+            reference, {"source": source},
+        )
+        for chain, address in find_addresses_in_text(text, strict=True, use_network_labels=True)
+    ]

@@ -117,6 +117,7 @@ class WalletReport:
     category_matches: dict[str, CategoryMatch] = field(default_factory=dict)
     tag_matches: dict[str, TagMatch] = field(default_factory=dict)
     transaction_count: int | None = None
+    nbctf_orders: list[str] = field(default_factory=list)
 
     @property
     def is_sanctioned(self) -> bool:

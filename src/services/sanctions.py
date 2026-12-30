@@ -26,14 +26,12 @@ def get_sanctions_summary(database_path: Path = DATABASE_PATH) -> SanctionsSumma
     except (OSError, sqlite3.Error) as error:
         raise RuntimeError("Could not read the sanctions database.") from error
 
-    records_by_source = dict.fromkeys(SOURCES, 0)
-    records_by_source.update(counts)
     lists = [
-        SanctionsList(source, SOURCES[source].name if source in SOURCES else source, records)
-        for source, records in records_by_source.items()
+        SanctionsList(code, source.name, counts.get(code, 0))
+        for code, source in SOURCES.items()
     ]
     return SanctionsSummary(
         lists=lists,
-        loaded_lists=len(counts),
-        total_records=sum(counts.values()),
+        loaded_lists=sum(bool(item.records) for item in lists),
+        total_records=sum(item.records for item in lists),
     )

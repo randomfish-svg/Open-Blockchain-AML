@@ -46,8 +46,10 @@ app = FastAPI(
     description=(
         "Local wallet screening. Checks are saved in the desktop history. "
         "Wallet labels and sanctions lists download automatically. Check /health for progress. "
-        "OFAC, EU and UK lists refresh every six hours. Checks require wallet labels and at "
-        "least one sanctions list. See limitations for missing lists and failed updates. "
+        "OFAC, EU, UK, Japan, France and Switzerland refresh every six hours. "
+        "Set OPENAML_OPENSANCTIONS=0 to disable EU Official Journal, NBCTF and the SECO mirror. "
+        "Commercial use of these feeds requires an OpenSanctions license (https://www.opensanctions.org/docs/bulk/). "
+        "Checks require wallet labels and at least one sanctions list. See limitations for missing lists and failed updates. "
         "EVM transfer history uses the indexer keys in Settings. Bitcoin and Litecoin use "
         "public indexers without API keys. Litecoin Space returns up to 75 confirmed "
         "transactions per check. Private MWEB transfers are excluded."
@@ -86,6 +88,9 @@ class WalletResult(BaseModel):
         ),
     )
     sanctioned: bool = Field(description="The checked address appears on a loaded sanctions list.")
+    nbctf_orders: list[str] = Field(
+        description="Active Israeli seizure or forfeiture orders for this wallet. Review only, no score impact."
+    )
     direct_sources: list[str]
     first_hop_matches: dict[str, list[str]] = Field(description="Sanctions lists by counterparty address.")
     first_hop_category_matches: dict[str, CategoryMatch] = Field(
@@ -125,8 +130,7 @@ async def health(request: Request, response: Response) -> Health:
     if not labels.ready or not sanctions.ready:
         response.status_code = 503
         labels_failed = not labels.ready and labels.error
-        lists_failed = not sanctions.ready and all(item.error for item in sanctions.status.values())
-        status = "error" if labels_failed or lists_failed else "loading"
+        status = "error" if labels_failed or sanctions.failed else "loading"
     return Health(status=status, labels=labels, sanctions=sanctions.status.copy())
 
 
@@ -188,6 +192,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
         is_sanctioned=report.is_sanctioned,
         sanctioned=bool(report.direct_sources),
         direct_sources=sorted(report.direct_sources),
+        nbctf_orders=report.nbctf_orders,
         first_hop_matches={peer: sorted(names) for peer, names in report.matches.items()},
         first_hop_category_matches=report.category_matches,
         first_hop_tag_matches=report.tag_matches,

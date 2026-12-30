@@ -3,6 +3,7 @@ from pathlib import Path
 
 from ...blockchain.addresses import normalize_address
 from ..common import (
+    ParseResult,
     SanctionAddress,
     find_addresses_in_text,
     norm_ws,
@@ -15,7 +16,7 @@ UK_SANCTIONS_URL = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml
 
 def parse_uk_crypto_addresses(
     xml_path: str | Path, dedup: bool = True, strict: bool = False,
-) -> tuple[list[SanctionAddress], dict]:
+) -> ParseResult:
     seen: set[tuple[str, str]] = set()
     records: list[SanctionAddress] = []
     stats = {

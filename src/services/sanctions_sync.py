@@ -31,12 +31,22 @@ class SanctionsSync:
         self.status: dict[str, ListStatus] = {}
 
     @property
+    def sanctions_lists(self) -> dict[str, ListStatus]:
+        # Seizure orders are informational and cannot make sanctions screening available.
+        return {code: item for code, item in self.status.items() if code != "NBCTF"}
+
+    @property
     def ready(self) -> bool:
-        return any(item.records for item in self.status.values())
+        return any(item.records for item in self.sanctions_lists.values())
+
+    @property
+    def failed(self) -> bool:
+        lists = self.sanctions_lists
+        return bool(lists) and all(item.error and not item.records for item in lists.values())
 
     def limitations(self) -> tuple[str, ...]:
         warnings = []
-        for code, item in self.status.items():
+        for code, item in self.sanctions_lists.items():
             if not item.records:
                 warnings.append(f"{code} sanctions are unavailable. This list was not checked.")
             elif item.error:
