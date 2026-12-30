@@ -6,7 +6,9 @@ from dotenv import dotenv_values
 from ..services.settings import OPTIONAL_KEYS, PROVIDER_NETWORKS
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-KEY_VARIABLES = {provider: f"OPENAML_{provider.upper()}_API_KEY" for provider in PROVIDER_NETWORKS}
+KEY_VARIABLES = {
+    provider: f"OPENAML_{provider.replace(' ', '').upper()}_API_KEY" for provider in PROVIDER_NETWORKS
+}
 NETWORK_KEY_VARIABLES = {
     name.lower(): KEY_VARIABLES[provider] for provider, networks in PROVIDER_NETWORKS.items() for name in networks
 }

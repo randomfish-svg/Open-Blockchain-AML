@@ -10,6 +10,7 @@ from ...blockchain.addresses import (
     RE_TRON,
     normalize_address,
 )
+from ...blockchain.ton.address import is_ton_address
 from ..common import ParseResult, SanctionAddress, stats_for_records, strip_ns
 
 OFAC_SDN_ADVANCED_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML"
@@ -30,6 +31,8 @@ def infer_chain(address: str, symbol: str | None, evm_mode: str) -> str:
         return "evm" if evm_mode == "evm" else "eth"
     if RE_TRON.fullmatch(address):
         return "tron"
+    if is_ton_address(address):
+        return "ton"
     if XRP_CLASSIC_RE.fullmatch(address) or XRP_XADDR_RE.fullmatch(address):
         return "xrp"
     if RE_BTC_BASE58.fullmatch(address) or RE_BTC_BECH32.fullmatch(address):

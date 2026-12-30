@@ -59,6 +59,8 @@ app = FastAPI(
         "Restart the API after changes. Non-empty environment variables take priority over `.env`, "
         "then saved desktop keys. Keep keys out of API requests.\n\n"
         f"{KEY_HELP}\n\n"
+        "TON Center works without a key. TON checks cover finalized TON and USDT transfer actions "
+        "in up to three pages of 1,000 actions. Friendly and raw mainnet addresses are accepted. "
         "TRON works without a key. TronGrid checks confirmed direct TRX and USDT transfers "
         "in up to three requests. Internal transfers and other tokens are excluded. "
         "Bitcoin and Litecoin use "
@@ -76,7 +78,10 @@ class WalletRequest(BaseModel):
         description="Supported networks include " + ", ".join(WALLET_NETWORKS) + ".",
         examples=["Ethereum"],
     )
-    address: str = Field(examples=["0x0330070fd38ec3bb94f58fa55d40368271e9e54a"])
+    address: str = Field(
+        description="TON addresses are normalized to the non-bounceable, URL-safe mainnet form.",
+        examples=["0x0330070fd38ec3bb94f58fa55d40368271e9e54a", "UQAYTKopJhRXyLLTaqWsRG1SRdTn-q0uAKP6OZaVH1nUsCdn"],
+    )
 
 
 class WalletResult(BaseModel):
@@ -103,6 +108,9 @@ class WalletResult(BaseModel):
         description="Active Israeli seizure or forfeiture orders for this wallet. Review only, no score impact."
     )
     direct_sources: list[str]
+    sanctions_note: str = Field(
+        description="Indicates when the loaded lists contain no addresses for this network. Does not change the score."
+    )
     first_hop_matches: dict[str, list[str]] = Field(description="Sanctions lists by counterparty address.")
     first_hop_category_matches: dict[str, CategoryMatch] = Field(
         description="Category risk by direct counterparty. Directions are relative to the wallet."
@@ -119,6 +127,7 @@ class WalletResult(BaseModel):
             "Unique transactions analyzed in this check across both directions. "
             "Counts confirmed Bitcoin and Litecoin transactions, confirmed direct TRX and USDT transfers "
             "on TRON and EVM transactions with eligible transfers. "
+            "On TON, counts unique traces containing eligible transfers. One trace can include several actions. "
             "Zero means no qualifying transactions were found. Null means history was skipped, "
             "unavailable or missing transaction IDs. See limitations for partial history."
         ),
@@ -163,7 +172,8 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
     matches score 100. The highest sanctions, category or tag score across the
     wallet and its direct senders and recipients wins. Inherited scores and
     possible multi-input links do not propagate. A positive score reflects known
-    evidence even with partial data. Zero means no match. A null score means
+    evidence even with partial data. Zero means no match in the available data.
+    See sanctions_note for address coverage on this network. A null score means
     the check was incomplete or skipped. See limitations and labels_error.
     """
     labels = request.app.state.label_sync.status
@@ -212,6 +222,7 @@ def check_wallet(wallet: WalletRequest, request: Request) -> WalletResult:
         is_sanctioned=report.is_sanctioned,
         sanctioned=bool(report.direct_sources),
         direct_sources=sorted(report.direct_sources),
+        sanctions_note=report.sanctions_note,
         nbctf_orders=report.nbctf_orders,
         first_hop_matches={peer: sorted(names) for peer, names in report.matches.items()},
         first_hop_category_matches=report.category_matches,

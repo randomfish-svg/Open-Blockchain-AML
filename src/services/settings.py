@@ -1,6 +1,7 @@
 from contextvars import ContextVar
 
 from ..blockchain.evm import NETWORKS
+from ..blockchain.ton import TON_CENTER
 from ..blockchain.tron import TRONGRID
 from ..database import settings
 
@@ -10,7 +11,8 @@ PROVIDER_NETWORKS: dict[str, list[str]] = {}
 for network in NETWORKS:
     PROVIDER_NETWORKS.setdefault(network.provider, []).append(network.name)
 PROVIDER_NETWORKS[TRONGRID] = ["TRON"]
-OPTIONAL_KEYS = {TRONGRID}
+PROVIDER_NETWORKS[TON_CENTER] = ["TON"]
+OPTIONAL_KEYS = {TRONGRID, TON_CENTER}
 
 
 def configured_providers() -> set[str]:

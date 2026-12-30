@@ -5,11 +5,12 @@ from ..blockchain.evm import EVM_NETWORKS
 from ..blockchain.utxo import UTXO_NETWORKS
 
 WALLET_NETWORKS = {
-    **{network.name: (chain, RE_EVM.fullmatch) for chain, network in EVM_NETWORKS.items()},
-    "TRON": ("tron", is_tron_address),
-    **{network.name: (chain, None) for chain, network in UTXO_NETWORKS.items()},
+    **{network.name: chain for chain, network in EVM_NETWORKS.items()},
+    "TRON": "tron",
+    "TON": "ton",
+    **{network.name: chain for chain, network in UTXO_NETWORKS.items()},
 }
-NETWORK_BY_NAME = {name.lower(): rules for name, rules in WALLET_NETWORKS.items()}
+NETWORK_BY_NAME = {name.lower(): chain for name, chain in WALLET_NETWORKS.items()}
 
 
 class InvalidWalletError(ValueError):
@@ -30,18 +31,20 @@ def matching_networks(address: str) -> tuple[str, ...]:
 
 
 def normalize_wallet(address: str, network: str) -> tuple[str, str]:
-    rules = NETWORK_BY_NAME.get(network.strip().lower())
-    if rules is None:
+    chain = NETWORK_BY_NAME.get(network.strip().lower())
+    if chain is None:
         raise InvalidWalletError("Select a supported network.")
-    chain, validate = rules
-    if validate is None:
-        try:
+    try:
+        if chain in UTXO_NETWORKS:
             return UTXO_NETWORKS[chain].normalize_address(address.strip()), chain
-        except ValueError as error:
-            raise InvalidWalletError(str(error)) from error
+        address = normalize_address(address, chain)
+    except ValueError as error:
+        raise InvalidWalletError(str(error)) from error
 
-    address = normalize_address(address, chain)
-    if not validate(address):
+    if (
+        (chain in EVM_NETWORKS and not RE_EVM.fullmatch(address))
+        or (chain == "tron" and not is_tron_address(address))
+    ):
         raise InvalidWalletError(f"Enter a valid {network} wallet address.")
 
     return address, chain

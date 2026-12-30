@@ -118,6 +118,12 @@ class WalletReport:
     tag_matches: dict[str, TagMatch] = field(default_factory=dict)
     transaction_count: int | None = None
     nbctf_orders: list[str] = field(default_factory=list)
+    sanctions_note: str = ""
+
+    def check_sanctions(self, chain: str, sanctions: dict[str, set[str]]) -> None:
+        self.direct_sources = sanctions.get(self.address, set())
+        if not sanctions:
+            self.sanctions_note = f"The loaded sanctions lists contain no {chain.upper()} addresses."
 
     @property
     def is_sanctioned(self) -> bool:

@@ -21,6 +21,7 @@ def save_check(address: str, network: str, report: WalletReport | None) -> None:
 
     snapshot: dict[str, object] = {
         "direct_sources": sorted(report.direct_sources),
+        "sanctions_note": report.sanctions_note,
         "history_checked": report.history_checked,
         "history_provider": report.history_provider,
         "history_note": report.history_note,
@@ -57,6 +58,7 @@ def get_report(entry: CheckEntry) -> WalletReport:
         return WalletReport(
             address=entry.address,
             direct_sources=set(data["direct_sources"]),
+            sanctions_note=data.get("sanctions_note", ""),
             history_checked=data["history_checked"],
             history_provider=data.get("history_provider", "Etherscan" if data["history_checked"] else ""),
             history_note=data.get("history_note", ""),

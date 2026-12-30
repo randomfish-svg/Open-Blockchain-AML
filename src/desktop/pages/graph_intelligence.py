@@ -200,6 +200,8 @@ class GraphIntelligencePage(QWidget):
             self.address_icon.setToolTip(exchange_name(entity))
         if result.labels_error:
             notes.append(result.labels_error)
+        if result.sanctions_note:
+            notes.append(result.sanctions_note)
         if result.direct_sources:
             notes.append("Wallet listed by " + ", ".join(sorted(result.direct_sources)) + ".")
         if result.history_note:
@@ -284,6 +286,8 @@ class GraphIntelligencePage(QWidget):
         warning = " Partial data. " + " ".join(result.limitations) if result.limitations else ""
         if result.history_note:
             warning = " " + result.history_note + warning
+        if result.sanctions_note:
+            warning += " " + result.sanctions_note
         if result.labels_error:
             warning += " " + result.labels_error
         if asset is None:

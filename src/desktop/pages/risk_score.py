@@ -41,6 +41,8 @@ def describe_risk(report: WalletReport, *, compact: bool = False) -> tuple[str, 
         notes.append(f"NBCTF orders · {', '.join(report.nbctf_orders)} · Review only, no score impact")
     if report.labels_error:
         notes.append(report.labels_error)
+    if report.sanctions_note:
+        notes.append(report.sanctions_note)
     if report.direct_sources:
         scope = "Direct sanctions"
         names = ", ".join(sorted(report.direct_sources))

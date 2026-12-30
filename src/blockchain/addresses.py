@@ -2,6 +2,7 @@ import re
 
 from .base58 import BTC_B58_ALPHABET, b58check_valid
 from .evm import EVM_NETWORKS
+from .ton.address import ton_address
 
 RE_EVM = re.compile(r"(?<![A-Za-z0-9])0[xX][a-fA-F0-9]{40}(?![A-Za-z0-9])")
 RE_BTC_BECH32 = re.compile(r"(?<![A-Za-z0-9])(bc1|tb1|bcrt1)[0-9a-z]{20,}(?![A-Za-z0-9])", re.IGNORECASE)
@@ -42,6 +43,8 @@ def litecoin_address(address: str) -> str:
 
 def normalize_address(address: str, chain: str) -> str:
     clean = (address or "").strip()
+    if chain == "ton":
+        return ton_address(clean)
     if chain in EVM_NETWORKS or chain in ("eth", "etc"):
         return clean.lower()
     if chain in ("btc", "ltc", "zec") and clean.lower().startswith(("bc1", "tb1", "bcrt1", "ltc1", "zs1")):

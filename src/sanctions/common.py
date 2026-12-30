@@ -16,6 +16,7 @@ from ..blockchain.addresses import (
     normalize_address,
 )
 from ..blockchain.base58 import BTC_B58_ALPHABET, XRP_B58_ALPHABET, b58check_valid
+from ..blockchain.ton.address import RE_TON, is_ton_address
 
 RE_XRP_CLASSIC = re.compile(r"(?<![A-Za-z0-9])r[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{24,34}(?![A-Za-z0-9])")
 RE_XRP_XADDR = re.compile(r"(?<![A-Za-z0-9])X[" + re.escape(XRP_B58_ALPHABET[1:]) + r"]{40,}(?![A-Za-z0-9])")
@@ -57,6 +58,7 @@ def has_digit(value: str) -> bool:
 ADDRESS_PATTERNS = (
     ("evm", RE_EVM, None),
     ("tron", RE_TRON, BTC_B58_ALPHABET),
+    ("ton", RE_TON, None),
     ("xrp", RE_XRP_XADDR, None),
     ("xrp", RE_XRP_CLASSIC, XRP_B58_ALPHABET),
     ("btc", RE_BTC_BECH32, None),
@@ -82,6 +84,8 @@ def find_addresses_in_text(
     for chain, pattern, alphabet in ADDRESS_PATTERNS:
         for match in pattern.finditer(text):
             address = match.group()
+            if chain == "ton" and not is_ton_address(address):
+                continue
             if (alphabet or chain == "xrp") and not has_digit(address):
                 continue
             if strict and alphabet:

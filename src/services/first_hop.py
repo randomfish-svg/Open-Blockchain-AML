@@ -1,6 +1,9 @@
 from collections.abc import Callable
 
 from ..blockchain.evm.history import load_history
+from ..blockchain.ton import TON_CENTER
+from ..blockchain.ton.history import load_ton_history
+from ..blockchain.ton.indexer import TonCenter
 from ..blockchain.tron import TRONGRID
 from ..blockchain.tron.history import load_tron_history
 from ..blockchain.tron.indexer import TronGrid
@@ -10,9 +13,9 @@ from ..core.first_hop import WalletReport
 from ..core.utxo import UtxoAnalysis
 from ..core.wallet import normalize_wallet
 from ..sanctions import SanctionsUnavailableError
-from ..sanctions.storage import load_sanctions
 from .indexers import get_indexer
 from .labels import LabelsUnavailableError, find_labels
+from .sanctions import load_sanctions
 
 
 class IndexerUnavailableError(RuntimeError):
@@ -24,11 +27,11 @@ def explore_wallet(address: str, network: str) -> WalletReport:
     report = WalletReport(address)
     try:
         sanctions = load_sanctions(chain)
+        report.check_sanctions(chain, sanctions)
     except SanctionsUnavailableError as error:
         sanctions = {}
         report.limitations.append(f"Sanctions data unavailable. {error}")
 
-    report.direct_sources = sanctions.get(address, set())
     try:
         load_first_hop(report, chain, sanctions)
     except IndexerUnavailableError as error:
@@ -97,9 +100,18 @@ def load_first_hop(
     except RuntimeError as error:
         raise IndexerUnavailableError(str(error)) from error
     report.history_checked = True
-    if isinstance(client, TronGrid):
+    if isinstance(client, TonCenter):
+        history = load_ton_history(client, report.address)
+        report.history_provider = TON_CENTER
+        report.history_note = (
+            "Finalized TON and USDT transfers only. Transfers from the same trace count as one transaction."
+        )
+    elif isinstance(client, TronGrid):
         history = load_tron_history(client, report.address)
         report.history_provider = TRONGRID
+        report.history_note = (
+            "Confirmed direct TRX and USDT transfers only. Internal transfers and other tokens are excluded."
+        )
     else:
         history = load_history(client, report.address)
         report.history_provider = client.network.provider
@@ -118,12 +130,9 @@ def load_first_hop(
             if report.matches and on_match:
                 on_match()
                 on_match = None
-    if isinstance(client, TronGrid):
-        scope = "Confirmed direct TRX and USDT transfers only."
-        if not txids and not partial_history:
-            scope = "No confirmed direct TRX or USDT transfers found."
-        report.history_note = f"{scope} Internal transfers and other tokens are excluded."
-        if partial_history and not txids:
+    if isinstance(client, (TonCenter, TronGrid)) and not txids:
+        if partial_history:
             return
+        report.history_note = "No matching transfers found. " + report.history_note
     if history_loaded and None not in txids:
         report.transaction_count = len(txids)

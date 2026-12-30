@@ -67,7 +67,7 @@ def count_addresses_by_source(database_path: Path = DATABASE_PATH) -> dict[str, 
 
 
 def load_sanctions(
-    chain: str, database_path: Path = DATABASE_PATH,
+    chain: str, database_path: Path = DATABASE_PATH, *, allow_empty: bool = False,
 ) -> dict[str, set[str]]:
     if not database_path.exists():
         raise SanctionsUnavailableError("Load a sanctions list with python -m src.sanctions ofac --download.")
@@ -80,13 +80,21 @@ def load_sanctions(
     try:
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as database:
             rows = database.execute(
-                f"SELECT address, source FROM sanction_addresses WHERE chain IN ({placeholders})",
-                chains,
+                f"SELECT address, source FROM sanction_addresses WHERE chain IN ({placeholders}) "
+                "AND (? OR source != 'EU_OJ')",
+                (*chains, OPENSANCTIONS_ENABLED),
             )
             for address, source in rows:
-                if source == "EU_OJ" and not OPENSANCTIONS_ENABLED:
-                    continue
                 sanctions.setdefault(normalize_address(address, chain), set()).add(source)
+            if not sanctions and allow_empty:
+                loaded = database.execute(
+                    "SELECT 1 FROM sanction_addresses WHERE ? OR source != 'EU_OJ' LIMIT 1",
+                    (OPENSANCTIONS_ENABLED,),
+                ).fetchone()
+                if loaded:
+                    return {}
+    except ValueError as error:
+        raise SanctionsUnavailableError("Invalid address in the sanctions database. Refresh the lists.") from error
     except (OSError, sqlite3.Error) as error:
         raise SanctionsUnavailableError(
             "Cannot read the sanctions database. Check file access and retry."

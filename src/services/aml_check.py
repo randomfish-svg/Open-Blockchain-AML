@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from ..core.first_hop import WalletReport
 from ..core.wallet import normalize_wallet
-from ..sanctions.storage import load_nbctf_orders, load_sanctions
+from ..sanctions.storage import load_nbctf_orders
 from .first_hop import (
     IndexerUnavailableError,
     add_first_hop_labels,
@@ -10,6 +10,7 @@ from .first_hop import (
 )
 from .history import save_check
 from .labels import LabelsUnavailableError, find_labels
+from .sanctions import load_sanctions
 
 
 def analyze_wallet(
@@ -36,8 +37,9 @@ def analyze_wallet(
 
 
 def _screen_wallet(address: str, chain: str, on_match: Callable[[], None] | None) -> WalletReport:
+    report = WalletReport(address)
     sanctions = load_sanctions(chain)
-    report = WalletReport(address, direct_sources=sanctions.get(address, set()))
+    report.check_sanctions(chain, sanctions)
     report.nbctf_orders = load_nbctf_orders(chain, address)
     try:
         report.wallet_label = find_labels(chain, {address}).get(address)

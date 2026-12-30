@@ -8,6 +8,7 @@ from urllib.request import urlopen
 
 from ..blockchain.addresses import RE_EVM
 from ..blockchain.evm import NETWORKS
+from ..blockchain.ton import USDT_MASTER
 from ..blockchain.tron import USDT_CONTRACT
 from ..core.first_hop import AssetFlow, WalletReport
 from ..database import tokens
@@ -114,6 +115,9 @@ def get_flow_assets(report: WalletReport, network: str) -> FlowAssets:
     if network == "TRON":
         symbols = {USDT_CONTRACT: "USDT"}
         list_name = "Tether USD on TRON"
+    elif network == "TON":
+        symbols = {USDT_MASTER: "USDT"}
+        list_name = "Tether USD on TON"
 
     risky_peers = report.matches.keys() | report.counterparty_labels.keys()
     assets = FlowAssets([], [], symbols, list_name)

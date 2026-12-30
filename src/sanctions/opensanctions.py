@@ -76,6 +76,9 @@ def wallet_address(properties: dict[str, list[str]]) -> tuple[str, str] | None:
         elif chain == "tron":
             if asset not in ("TRON", "TRX", "USDT"):
                 continue
+        elif chain == "ton":
+            if asset not in ("TON", "TONCOIN", "USDT"):
+                continue
         elif chain.upper() != asset:
             continue
         return chain, normalize_address(address, chain)
